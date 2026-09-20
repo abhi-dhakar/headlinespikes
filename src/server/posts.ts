@@ -2,9 +2,8 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 
-import { unstable_cache } from "next/cache";
-
 import { CACHE_TAGS, REVALIDATE_INTERVALS } from "@/lib/cache-tags";
+import { cachedData } from "@/lib/data-cache";
 import { prisma } from "@/lib/prisma";
 import { toDate } from "@/lib/utils";
 import type { PostCardDTO, PostWithRelationsDTO } from "@/types";
@@ -19,9 +18,10 @@ import {
 /**
  * Data-access layer for posts.
  *
- * Every function is wrapped in `unstable_cache` so results are shared across
+ * Every function is wrapped in `cachedData()` so results are shared across
  * requests, persisted in the Next.js Data Cache, and invalidated on demand via
- * `revalidateTag(CACHE_TAGS.…)` from `/api/revalidate`.
+ * `revalidateTag(CACHE_TAGS.…)` from `/api/revalidate`. (In development the
+ * wrapper runs the query directly — see `lib/data-cache.ts`.)
  *
  * Read-path failures degrade gracefully (logged + `null`/`[]`) so a database
  * blip renders an empty state instead of taking the whole site down — write
@@ -53,7 +53,7 @@ async function getPostBySlugUncached(
 export async function getPostBySlug(
   slug: string,
 ): Promise<PostWithRelationsDTO | null> {
-  const cached = await unstable_cache(getPostBySlugUncached, [`post-by-slug`, slug], {
+  const cached = await cachedData(getPostBySlugUncached, [`post-by-slug`, slug], {
     tags: [CACHE_TAGS.posts, CACHE_TAGS.post(slug)],
     revalidate: REVALIDATE_INTERVALS.post,
   })(slug);
@@ -78,7 +78,7 @@ async function getLatestPostsUncached(take: number): Promise<PostCardDTO[]> {
 }
 
 export async function getLatestPosts(take = 12): Promise<PostCardDTO[]> {
-  const cached = await unstable_cache(getLatestPostsUncached, ["latest-posts", String(take)], {
+  const cached = await cachedData(getLatestPostsUncached, ["latest-posts", String(take)], {
     tags: [CACHE_TAGS.posts],
     revalidate: REVALIDATE_INTERVALS.posts,
   })(take);
@@ -116,7 +116,7 @@ export async function getPostsByCategory(
   categorySlug: string,
   take = 24,
 ): Promise<PostCardDTO[]> {
-  const cached = await unstable_cache(
+  const cached = await cachedData(
     getPostsByCategoryUncached,
     ["posts-by-category", categorySlug, String(take)],
     {
@@ -166,7 +166,7 @@ export async function searchPosts(
   const normalized = query.trim().toLowerCase().slice(0, 100);
   if (!normalized) return [];
 
-  const cached = await unstable_cache(
+  const cached = await cachedData(
     searchPostsUncached,
     ["search-posts", normalized, String(take)],
     {
@@ -203,7 +203,7 @@ async function getAllPublishedSlugsUncached(): Promise<SitemapPostEntry[]> {
 }
 
 export async function getAllPublishedSlugs(): Promise<SitemapPostEntry[]> {
-  const cached = await unstable_cache(getAllPublishedSlugsUncached, ["sitemap-post-slugs"], {
+  const cached = await cachedData(getAllPublishedSlugsUncached, ["sitemap-post-slugs"], {
     tags: [CACHE_TAGS.posts],
     revalidate: REVALIDATE_INTERVALS.posts,
   })();

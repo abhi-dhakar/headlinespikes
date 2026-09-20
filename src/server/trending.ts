@@ -1,8 +1,7 @@
 import "server-only";
 
-import { unstable_cache } from "next/cache";
-
 import { CACHE_TAGS, REVALIDATE_INTERVALS } from "@/lib/cache-tags";
+import { cachedData } from "@/lib/data-cache";
 import { prisma } from "@/lib/prisma";
 import type { PostCardDTO } from "@/types";
 
@@ -55,7 +54,7 @@ export async function getTrendingPosts(
   const limit = Math.min(Math.max(options.limit ?? 5, 1), 10);
   const flaggedOnly = options.flaggedOnly ?? false;
 
-  const cached = await unstable_cache(
+  const cached = await cachedData(
     getTrendingPostsUncached,
     ["trending-posts", String(limit), String(flaggedOnly)],
     {

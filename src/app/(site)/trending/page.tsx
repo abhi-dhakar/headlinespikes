@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { EmptyFeedHint } from "@/components/empty-feed-hint";
 import { PostCard } from "@/components/post-card";
 import { absoluteUrl } from "@/lib/site";
 import { getTrendingPosts } from "@/server/trending";
@@ -44,9 +45,9 @@ export default async function TrendingPage() {
           ))}
         </ol>
       ) : (
-        <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          Nothing is trending right now — check back soon.
-        </p>
+        <>
+          <EmptyFeedHint title="Nothing is trending right now." />
+        </>
       )}
     </section>
   );

@@ -1,11 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Playfair_Display } from "next/font/google";
 
-import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader } from "@/components/site-header";
-import { JsonLd } from "@/components/json-ld";
 import { ThemeProvider } from "@/components/theme-provider";
-import { buildOrganizationJsonLd, defaultMetadata } from "@/lib/seo";
+import { defaultMetadata } from "@/lib/seo";
 
 import "./globals.css";
 
@@ -32,6 +29,14 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+/**
+ * Root layout — the document shell ONLY (fonts, theme, global CSS).
+ *
+ * Deliberately chrome-free: the public masthead/footer live in
+ * `app/(site)/layout.tsx`, so the admin panel (`/admin/**`) renders its own
+ * sidebar/header without the website navbar bleeding into it. Anything that
+ * wants the public chrome opts in via `<SiteChrome>`.
+ */
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -43,16 +48,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="flex min-h-dvh flex-col">
-        <ThemeProvider>
-          {/* Site-level Organization + WebSite structured data */}
-          <JsonLd data={buildOrganizationJsonLd()} />
-
-          <SiteHeader />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-            {children}
-          </main>
-          <SiteFooter />
-        </ThemeProvider>
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

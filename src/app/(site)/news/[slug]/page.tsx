@@ -28,7 +28,7 @@ interface ArticlePageProps {
  * Article reading experience — `/news/[slug]`.
  *
  * ISR: statically generated per slug (`generateStaticParams`), data served
- * from `unstable_cache` tagged `post:<slug>` / `posts`, refreshed instantly
+ * from `cachedData()` tagged `post:<slug>` / `posts`, refreshed instantly
  * by `POST /api/revalidate` and floored at 300 s.
  *
  * UX layers (client JS kept to three tiny islands):

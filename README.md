@@ -15,6 +15,7 @@ High-performance trending news platform — **Next.js 15 App Router (RSC)**, **T
 - [Content pipeline](#content-pipeline-rss--trending-keyword-match--draft)
 - [Environment variables](#environment-variables)
 - [Scripts](#scripts)
+- [Troubleshooting](#troubleshooting)
 - [Production notes](#production-notes)
 
 ## Architecture
@@ -56,6 +57,7 @@ cp .env.example .env        # set DATABASE_URL + REVALIDATE_SECRET (openssl rand
 npm install                 # runs `prisma generate` via postinstall
 npm run db:migrate          # apply all 3 migrations (or db:push for prototyping)
 npm run db:seed             # 8 sample articles, 6 categories, 4 authors
+npm run db:check            # verify: connection, migrations, articles the site can serve
 npm run dev                 # http://localhost:3000
 ```
 
@@ -79,18 +81,23 @@ prisma/
   migrations/                init → tldr+subscribers → status+provenance
 src/
   app/
-    layout.tsx               Fonts, next-themes provider, site JSON-LD, chrome
-    page.tsx                 Home: hero + breaking grid + sticky sidebar (ISR)
-    news/[slug]/page.tsx     Article reader: TL;DR, progress bar, share rail
-    category/[slug]/page.tsx Category archive (ISR)
-    trending/page.tsx        Full trending board (60 s ISR)
-    search/page.tsx          Query-driven search (force-dynamic, noindex)
+    layout.tsx               Bare document shell: fonts, next-themes, global CSS
+    (site)/                  PUBLIC ROUTES — gets the website chrome only
+      layout.tsx             Organization JSON-LD + <SiteChrome/> (header/main/footer)
+      page.tsx               Home: hero + breaking grid + sticky sidebar (ISR)
+      news/[slug]/page.tsx   Article reader: TL;DR, progress bar, share rail
+      category/[slug]/page.tsx Category archive (ISR)
+      trending/page.tsx      Full trending board (60 s ISR)
+      search/page.tsx        Query-driven search (force-dynamic, noindex)
+      not-found.tsx error.tsx  404 + error boundary inside the site chrome
+    admin/                   ADMIN PANEL — own sidebar/header, no site chrome
     sitemap.ts               /sitemap.xml
     news-sitemap.xml/route.ts  Google News sitemap (<news:news> extensions)
     robots.ts                /robots.txt
-    not-found.tsx error.tsx  404 (true status) + root error boundary
+    not-found.tsx error.tsx  Unmatched-URL 404 (self-wraps in SiteChrome) + root boundary
     api/
       trending/route.ts          GET  — public top-5 by views+recency
+      health/route.ts            GET  — DB/migrations/publish-state health (200/503)
       revalidate/route.ts        POST — secret-secured tag/path purge webhook
       posts/[slug]/view/route.ts POST — view counter (beacon) + rate limit
       newsletter/route.ts        POST — subscribe (idempotent, rate-limited)
@@ -111,9 +118,14 @@ src/
     author-badge.tsx         Byline cluster (avatar, date, read time, views)
     view-tracker.tsx         Client beacon (sendBeacon w/ fetch fallback)
     json-ld.tsx              <script type="application/ld+json"> injector
+    site-chrome.tsx          Header + main + footer, shared by (site) & root 404
+    empty-feed-hint.tsx      "No articles" panel with setup/diagnostic steps
+    error-panel.tsx not-found-panel.tsx   Shared 500/404 bodies
     theme-provider.tsx site-footer.tsx
   lib/
     prisma.ts                Singleton PrismaClient
+    data-cache.ts            cachedData() — Data Cache in prod, direct in dev
+    db-diagnostics.ts        DB/migration/publish-state report (db:check + /api/health)
     cache-tags.ts            Central ISR tag registry + intervals
     seo.ts                   JSON-LD builders + metadata helpers
     site.ts                  Branding/URL constants
@@ -123,6 +135,7 @@ src/
   server/                    Data-access layer (all `server-only`)
     posts.ts                 bySlug / latest / byCategory / search / sitemap
     categories.ts  trending.ts  serializers.ts (DTO + date revival)
+  scripts/db-check.ts        `npm run db:check` entry point
   pipeline/                  Content ingestion service (standalone tsx)
     index.ts                 Orchestrator entry (npm run pipeline)
     config.ts                Feed registry + Zod-validated env knobs
@@ -169,6 +182,7 @@ Unknown slugs return a true **404** (no soft-404s — see [Production notes](#pr
 | ---------------------------- | ------ | ----------------- | ------------------------------------------------------------------------------- |
 | `/api/trending`              | GET    | public            | Top N by `viewCount DESC, publishedAt DESC`; `?limit=1..10` (default 5), `?flaggedOnly=true`; `s-maxage=60` |
 | `/api/revalidate`            | POST   | `x-revalidate-secret` (or `?secret=`), constant-time compare | Purges `tags[]` and/or `paths[]` (Zod-validated, ≥1 required). `200/400/401/405/503` |
+| `/api/health`                | GET    | public (no secrets; error text only outside production) | `200` when the DB is reachable + migrated + has public stories, else `503` with the exact reason |
 | `/api/posts/[slug]/view`     | POST   | public (rate-limited 1 hit / 30 s per IP+slug) | Increments `viewCount` (PUBLISHED only), revalidates `trending` + `post:<slug>`; `200/204/404` |
 | `/api/newsletter`            | POST   | public (rate-limited 5 / 10 min per IP) | Idempotent subscribe → `Subscriber`; `201` new / `200` already / `400` / `429`   |
 
@@ -181,6 +195,12 @@ curl -X POST https://headlinespikes.com/api/revalidate \
 ```
 
 ## Caching / ISR model
+
+All database reads go through `cachedData()` (`src/lib/data-cache.ts`):
+`unstable_cache` in production (Data Cache + tags + time floor), and a direct
+call in development — the Data Cache is written to `.next/cache` and survives
+dev-server restarts, which otherwise makes a freshly seeded database keep
+serving the previous (often empty) result.
 
 | Surface              | Cache tags                 | Time floor |
 | -------------------- | -------------------------- | ---------- |
@@ -261,10 +281,66 @@ All pipeline values are Zod-validated at startup — typos fail fast with a read
 | `npm run db:deploy`       | Apply migrations (production)                |
 | `npm run db:push`         | Schema push without migration history        |
 | `npm run db:seed`         | Seed sample content (idempotent)             |
+| `npm run db:check`        | Diagnose an empty site (DB, migrations, publish state) — exits 1 when nothing is public |
 | `npm run db:studio`       | Prisma Studio                                |
 | `npm run pipeline`        | RSS → keyword-match → DRAFT ingestion run    |
 | `npm run pipeline:dry`    | Read-only pipeline simulation                |
 | `npm run pipeline:drafts` | List the editorial draft queue               |
+
+## Troubleshooting
+
+### The homepage (and every other page) shows no articles
+
+Public read paths **fail soft**: if a query throws, the page renders an empty
+feed instead of a 500, so "no articles" can mean four very different things.
+One command tells you which:
+
+```bash
+npm run db:check
+```
+
+```
+HeadlineSpikes — database check
+  ✓ DATABASE_URL → 127.0.0.1:5432/headlinespikes
+  ✓ connection
+  ✓ migrations
+  ✗ published posts visible on the site: 0
+      total 8 · published 0 · drafts 8 · scheduled 0 · rejected 0
+      categories 6 · authors 4 · admin users 2 · subscribers 0
+
+What to do:
+  • No PUBLISHED stories (8 draft, 0 scheduled). Public pages only serve
+    status = PUBLISHED — approve drafts in /admin/trending-queue.
+```
+
+`GET /api/health` returns the same report as JSON (200 when the site has
+something to serve, 503 otherwise) — handy for uptime monitors.
+
+| Symptom in the report | Fix |
+| --- | --- |
+| `DATABASE_URL` not set | Put the connection string in `.env` (`cp .env.example .env`) |
+| connection ✗ | Start Postgres / fix the URL / check firewall + `?schema=public` |
+| `migrations` ✗ (missing tables) | `npm run db:migrate` (dev) or `npm run db:deploy` (prod) |
+| `total 0` | `npm run db:seed`, or publish from `/admin/articles/new` |
+| `published 0`, drafts > 0 | Approve drafts in `/admin/trending-queue` (only `PUBLISHED` is public) |
+| `published-in-future` > 0 | Those posts have a future `publishedAt`; every public query filters `publishedAt <= now()` |
+| `admin users 0` | Re-run `npm run db:seed` (it creates the `admin@`/`editor@` users) |
+
+If everything checks out but pages are still stale, you are looking at cached
+output — see [Caching / ISR model](#caching--isr-model) (`POST /api/revalidate`
+with `REVALIDATE_SECRET`, or restart/rebuild). In development the data cache is
+bypassed on purpose, so a freshly seeded database shows up on the next request.
+
+### The website navbar appears inside the admin panel
+
+It should not: the public masthead/footer belong to the `(site)` route group
+(`src/app/(site)/layout.tsx` → `<SiteChrome/>`), while `/admin/**` renders the
+panel chrome from `src/app/admin/(panel)/layout.tsx`. New public pages must be
+added **inside `src/app/(site)/`**; new admin pages inside
+`src/app/admin/(panel)/`. The root layout (`src/app/layout.tsx`) is the bare
+document shell (fonts, theme, global CSS) and intentionally renders no header
+or footer — only the root `not-found.tsx`, which handles URLs that match no
+route at all, wraps itself in `<SiteChrome/>`.
 
 ## Production notes
 

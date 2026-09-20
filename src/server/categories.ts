@@ -1,8 +1,7 @@
 import "server-only";
 
-import { unstable_cache } from "next/cache";
-
 import { CACHE_TAGS, REVALIDATE_INTERVALS } from "@/lib/cache-tags";
+import { cachedData } from "@/lib/data-cache";
 import { prisma } from "@/lib/prisma";
 import type { CategoryDTO } from "@/types";
 
@@ -22,7 +21,7 @@ async function getCategoriesUncached(): Promise<CategoryDTO[]> {
 }
 
 export const getCategories = () =>
-  unstable_cache(getCategoriesUncached, ["categories"], {
+  cachedData(getCategoriesUncached, ["categories"], {
     tags: [CACHE_TAGS.categories],
     revalidate: REVALIDATE_INTERVALS.categories,
   })();
@@ -44,7 +43,7 @@ async function getCategoryBySlugUncached(
 }
 
 export const getCategoryBySlug = (slug: string) =>
-  unstable_cache(getCategoryBySlugUncached, ["category-by-slug", slug], {
+  cachedData(getCategoryBySlugUncached, ["category-by-slug", slug], {
     tags: [CACHE_TAGS.categories, CACHE_TAGS.category(slug)],
     revalidate: REVALIDATE_INTERVALS.categories,
   })(slug);

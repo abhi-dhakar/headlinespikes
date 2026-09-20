@@ -1,24 +1,19 @@
-import Link from "next/link";
+import { NotFoundPanel } from "@/components/not-found-panel";
+import { SiteChrome } from "@/components/site-chrome";
 
-import { buttonVariants } from "@/components/ui/button";
-
+/**
+ * Root 404.
+ *
+ * Next.js resolves this file for URLs that match no route at all (they never
+ * enter the `(site)` group), so it has to bring the public chrome with it.
+ * `notFound()` calls from inside public pages are handled by
+ * `app/(site)/not-found.tsx` instead, which inherits that chrome from its
+ * layout.
+ */
 export default function NotFound() {
   return (
-    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
-      <p className="font-serif text-7xl font-black text-primary/30">404</p>
-      <h1 className="font-serif text-3xl font-bold">Story not found</h1>
-      <p className="max-w-md text-sm text-muted-foreground">
-        The article you are looking for was removed, renamed, or never existed.
-        Try the trending board instead.
-      </p>
-      <div className="flex gap-3">
-        <Link href="/" className={buttonVariants()}>
-          Back home
-        </Link>
-        <Link href="/trending" className={buttonVariants({ variant: "outline" })}>
-          See what&apos;s trending
-        </Link>
-      </div>
-    </div>
+    <SiteChrome>
+      <NotFoundPanel />
+    </SiteChrome>
   );
 }
