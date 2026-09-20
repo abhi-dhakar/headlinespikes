@@ -1,3 +1,4 @@
+import { EmptyFeedHint } from "@/components/empty-feed-hint";
 import { HeroStory } from "@/components/hero-story";
 import { NewsletterBox } from "@/components/newsletter-box";
 import { PostCard } from "@/components/post-card";
@@ -9,9 +10,10 @@ import { getTrendingPosts } from "@/server/trending";
 /**
  * Homepage — hero + breaking grid + sticky sidebar.
  *
- * ISR: statically rendered; data via `unstable_cache` (`posts`, `trending`
+ * ISR: statically rendered; data via `cachedData()` (`posts`, `trending`
  * tags) with a 300 s floor and instant on-demand purges from
- * `POST /api/revalidate` and the view-counter endpoint.
+ * `POST /api/revalidate` and the view-counter endpoint. In development the
+ * cache is bypassed so a freshly seeded database shows up immediately.
  */
 export const revalidate = 300; // mirrors REVALIDATE_INTERVALS.posts (segment config must be literal)
 
@@ -54,9 +56,7 @@ export default async function HomePage() {
               ))}
             </div>
           ) : (
-            <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-              No articles yet. Seed the database with `npm run db:seed`.
-            </p>
+            <EmptyFeedHint />
           )}
         </section>
       </div>

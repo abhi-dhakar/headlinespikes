@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { EmptyFeedHint } from "@/components/empty-feed-hint";
 import { PostCard } from "@/components/post-card";
 import { JsonLd } from "@/components/json-ld";
 import { buildBreadcrumbJsonLd } from "@/lib/seo";
@@ -79,9 +80,7 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
           ))}
         </div>
       ) : (
-        <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          No stories in {category.name} yet.
-        </p>
+        <EmptyFeedHint title={`No stories in ${category.name} yet.`} />
       )}
     </>
   );
