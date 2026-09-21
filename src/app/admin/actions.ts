@@ -416,11 +416,20 @@ export async function triggerRevalidation(
 
 // ── Cloudinary signed upload ────────────────────────────────────────────────
 
+/** Destination folder for admin featured-image uploads (slash = subfolder). */
+const CLOUDINARY_UPLOAD_FOLDER = "headlinespikes/covers";
+
 export async function createUploadSignature(): Promise<
   ActionResult<{
     cloudName: string;
     apiKey: string;
-    timestamp: number;
+    /**
+     * Exactly the parameters covered by `signature` — the client must send
+     * these back to Cloudinary verbatim. Any parameter sent that is not signed
+     * (or signed but not sent) makes Cloudinary reject the upload with
+     * "Invalid signature".
+     */
+    signedParams: Record<string, string>;
     signature: string;
   } | null>
 > {
@@ -435,11 +444,22 @@ export async function createUploadSignature(): Promise<
     return { ok: true, data: null };
   }
 
-  const timestamp = Math.floor(Date.now() / 1000);
-  // Cloudinary signature = sha1("timestamp=<ts><api_secret>")
+  // Cloudinary signature: every upload parameter except `file`, `api_key`,
+  // `signature`, `cloud_name` and `resource_type` MUST be included — sorted
+  // by key, serialized `key=value&key=value`, API secret appended with no
+  // separator, then SHA-1. Signing `timestamp` alone while also sending
+  // `folder` (as this used to do) is rejected as "Invalid signature".
+  const signedParams: Record<string, string> = {
+    folder: CLOUDINARY_UPLOAD_FOLDER,
+    timestamp: String(Math.floor(Date.now() / 1000)),
+  };
+  const stringToSign = Object.keys(signedParams)
+    .sort()
+    .map((key) => `${key}=${signedParams[key]}`)
+    .join("&");
   const signature = createHash("sha1")
-    .update(`timestamp=${timestamp}${apiSecret}`)
+    .update(`${stringToSign}${apiSecret}`)
     .digest("hex");
 
-  return { ok: true, data: { cloudName, apiKey, timestamp, signature } };
+  return { ok: true, data: { cloudName, apiKey, signedParams, signature } };
 }
