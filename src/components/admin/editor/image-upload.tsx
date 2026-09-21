@@ -53,32 +53,45 @@ export function ImageUpload({
         toast.info("Cloudinary is not configured — paste an image URL instead.");
         return;
       }
-      const { cloudName, apiKey, timestamp, signature } = result.data;
+      const { cloudName, apiKey, signedParams, signature } = result.data;
 
+      // Echo back exactly the parameters covered by `signature` — appending
+      // anything else here without signing it server-side invalidates it.
       const form = new FormData();
       form.append("file", file);
+      for (const [key, val] of Object.entries(signedParams)) {
+        form.append(key, val);
+      }
       form.append("api_key", apiKey);
-      form.append("timestamp", String(timestamp));
       form.append("signature", signature);
-      form.append("folder", "headlinespikes/covers");
 
       const response = await fetch(
         `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
         { method: "POST", body: form },
       );
+      const payload = (await response.json().catch(() => null)) as {
+        secure_url?: string;
+        error?: { message?: string };
+      } | null;
       if (!response.ok) {
-        throw new Error(`Cloudinary responded ${response.status}`);
+        throw new Error(
+          payload?.error?.message ?? `Cloudinary responded ${response.status}`,
+        );
       }
-      const uploaded = (await response.json()) as { secure_url?: string };
-      if (uploaded.secure_url) {
-        onChange(uploaded.secure_url);
+      if (payload?.secure_url) {
+        onChange(payload.secure_url);
         toast.success("Image uploaded to Cloudinary.");
       } else {
         toast.error("Cloudinary response had no image URL.");
       }
     } catch (error) {
       console.error("[admin] image upload failed:", error);
-      toast.error("Upload failed — you can paste an image URL instead.");
+      const detail = error instanceof Error ? error.message : null;
+      toast.error(
+        detail
+          ? `Upload failed — ${detail}`
+          : "Upload failed — you can paste an image URL instead.",
+      );
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
