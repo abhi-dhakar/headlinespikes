@@ -11,10 +11,10 @@ datasource db {
 }
 
 /// Editorial lifecycle of a story.
-/// DRAFT     — ingested by the content pipeline or created in admin, awaiting review.
-/// SCHEDULED — approved, waiting for `scheduledAt` to flip to PUBLISHED.
+/// DRAFT     — created in admin, awaiting review.
+/// SCHEDULED — approved with `scheduledAt` set; hidden until PUBLISHED.
 /// PUBLISHED — live on the site; the ONLY status any public read path serves.
-/// REJECTED  — editorially declined wire ingestion (kept for audit).
+/// REJECTED  — editorially declined (kept for audit).
 enum StoryStatus {
   DRAFT
   SCHEDULED
@@ -55,12 +55,12 @@ model Post {
   /// Editorial lifecycle. Public read paths filter `status = PUBLISHED`.
   status      StoryStatus @default(PUBLISHED)
 
-  /// Wire-ingestion provenance (null for manually authored stories).
-  /// `sourceUrl` doubles as the hard de-duplication key for the pipeline.
+  /// Optional external source attribution (e.g. a reference URL).
+  /// `sourceUrl` is unique when set.
   sourceUrl   String?  @unique @db.VarChar(2048)
-  /// Outlet name as reported by the feed (e.g. "The Verge").
+  /// Outlet/publisher name for the attributed source (e.g. "The Verge").
   sourceName  String?  @db.VarChar(200)
-  /// Trending keywords that triggered ingestion — editorial context.
+  /// Targeting keywords associated with the story (SEO / trending flags).
   matchedKeywords String[] @default([])
 
   /// Non-negative by convention (Postgres has no unsigned int; the API layer
@@ -83,7 +83,7 @@ model Post {
   @@index([publishedAt(sort: Desc)], name: "post_published_idx")
   /// Status-gated feeds (every public query filters status = PUBLISHED)
   @@index([status, publishedAt(sort: Desc)], name: "post_status_published_idx")
-  /// Pipeline de-dupe sweeps and editorial draft queues
+  /// Editorial queues and recency sweeps
   @@index([status, updatedAt(sort: Desc)], name: "post_status_updated_idx")
   /// Category archive pages
   @@index([categoryId, publishedAt(sort: Desc)], name: "post_category_idx")

@@ -57,8 +57,6 @@ export interface EditorArticle {
   isTrending: boolean;
   targetKeywords: string[];
   categoryId: string;
-  sourceUrl: string | null;
-  sourceName: string | null;
   updatedAt: string;
 }
 
@@ -297,20 +295,6 @@ export function EditorForm({
           >
             <TiptapEditor content={content} onChange={setContent} />
           </React.Suspense>
-
-          {article?.sourceUrl && (
-            <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-              Sourced from {article.sourceName ?? "wire"}:{" "}
-              <a
-                href={article.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="break-all text-primary underline underline-offset-2"
-              >
-                {article.sourceUrl}
-              </a>
-            </div>
-          )}
         </div>
 
         {/* ── Sidebar ─────────────────────────────────────────────────── */}
@@ -369,8 +353,8 @@ export function EditorForm({
                 className="text-xs"
               />
               <p className="-mt-1 text-[11px] text-muted-foreground">
-                Used by the <code className="text-foreground">pipeline:publish</code> job; the
-                Schedule button saves with SCHEDULED status.
+                The Schedule button saves with SCHEDULED status — the story
+                stays off the site until you publish it.
               </p>
 
               <Separator />

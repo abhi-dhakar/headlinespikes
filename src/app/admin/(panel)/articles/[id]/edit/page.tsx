@@ -35,8 +35,6 @@ export default async function EditArticlePage({ params }: EditArticlePageProps) 
         isTrending: article.isTrending,
         targetKeywords: article.targetKeywords,
         categoryId: article.categoryId,
-        sourceUrl: article.sourceUrl,
-        sourceName: article.sourceName,
         updatedAt: article.updatedAt.toISOString(),
       }}
       categories={categories.map((category) => ({

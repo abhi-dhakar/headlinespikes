@@ -206,7 +206,7 @@ export async function checkDatabase(): Promise<DatabaseReport> {
       );
     } else if (published === 0) {
       problems.push(
-        `No PUBLISHED stories (${drafts} draft, ${scheduled} scheduled). Public pages only serve status = PUBLISHED — approve drafts in /admin/trending-queue.`,
+        `No PUBLISHED stories (${drafts} draft, ${scheduled} scheduled). Public pages only serve status = PUBLISHED — publish drafts from /admin/articles.`,
       );
     } else if (visibleNow === 0 && publishedInFuture > 0) {
       problems.push(

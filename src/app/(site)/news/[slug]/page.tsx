@@ -61,7 +61,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
 
   const canonicalUrl = absoluteUrl(`/news/${post.slug}`);
   const tldrPoints = deriveTldrPoints(post.tldr, post.summary);
-  // Editor-authored stories are HTML (Tiptap); pipeline drafts are plain text.
+  // Tiptap HTML stories are sanitised; plain-text bodies are rendered as paragraphs.
   const isHtmlContent = post.content.trimStart().startsWith("<");
   const safeHtml = isHtmlContent ? sanitizeArticleHtml(post.content) : "";
   const paragraphs = isHtmlContent

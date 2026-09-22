@@ -44,11 +44,6 @@ export default async function SettingsPage() {
       ),
     },
     {
-      name: "AI writer (Gemini)",
-      description: "One-click auto-generation of queued drafts",
-      configured: Boolean(process.env.GEMINI_API_KEY),
-    },
-    {
       name: "Revalidation webhook",
       description: "Bearer-token ISR purge endpoint for external callers",
       configured: Boolean(process.env.REVALIDATE_SECRET),
@@ -162,9 +157,8 @@ export default async function SettingsPage() {
 
       <Separator />
       <p className="text-xs text-muted-foreground">
-        Roles: <strong>ADMIN</strong> — full control including categories, settings and
-        deletions. <strong>EDITOR</strong> — creates, edits, publishes and triages the
-        trending queue.
+    Roles: <strong>ADMIN</strong> — full control including categories, settings and
+    deletions. <strong>EDITOR</strong> — creates, edits and publishes articles.
       </p>
     </div>
   );

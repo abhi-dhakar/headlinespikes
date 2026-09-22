@@ -96,54 +96,6 @@ export async function getDailyViews(days = 7): Promise<ChartPoint[]> {
   return points;
 }
 
-// ── Draft ingestion queue ───────────────────────────────────────────────────
-
-export interface QueueRow {
-  id: string;
-  title: string;
-  slug: string;
-  summary: string;
-  sourceName: string | null;
-  sourceUrl: string | null;
-  matchedKeywords: string[];
-  publishedAt: Date;
-  ingestedAt: Date;
-  categoryName: string;
-}
-
-export async function getQueueDrafts(take = 50): Promise<QueueRow[]> {
-  const drafts = await prisma.post.findMany({
-    where: { status: "DRAFT" },
-    orderBy: { updatedAt: "desc" },
-    take,
-    select: {
-      id: true,
-      title: true,
-      slug: true,
-      summary: true,
-      sourceName: true,
-      sourceUrl: true,
-      matchedKeywords: true,
-      publishedAt: true,
-      updatedAt: true,
-      category: { select: { name: true } },
-    },
-  });
-
-  return drafts.map((draft) => ({
-    id: draft.id,
-    title: draft.title,
-    slug: draft.slug,
-    summary: draft.summary,
-    sourceName: draft.sourceName,
-    sourceUrl: draft.sourceUrl,
-    matchedKeywords: draft.matchedKeywords,
-    publishedAt: draft.publishedAt,
-    ingestedAt: draft.updatedAt,
-    categoryName: draft.category.name,
-  }));
-}
-
 // ── Articles data table ─────────────────────────────────────────────────────
 
 export interface ArticleRow {
@@ -259,8 +211,6 @@ export interface EditorArticle {
   isTrending: boolean;
   targetKeywords: string[];
   categoryId: string;
-  sourceUrl: string | null;
-  sourceName: string | null;
   updatedAt: Date;
 }
 
@@ -282,8 +232,6 @@ export async function getArticleForEditor(
       isTrending: true,
       matchedKeywords: true,
       categoryId: true,
-      sourceUrl: true,
-      sourceName: true,
       updatedAt: true,
     },
   });
