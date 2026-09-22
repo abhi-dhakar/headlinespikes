@@ -1,6 +1,6 @@
 # HeadlineSpikes.com
 
-High-performance trending news platform — **Next.js 15 App Router (RSC)**, **TypeScript (strict)**, **Tailwind CSS v4 + shadcn/ui-style components**, **Prisma 6 + PostgreSQL**, tag-based **ISR**, full **News SEO** (JSON-LD, Google News sitemap), and an automated **RSS → trending-keyword → DRAFT content pipeline**.
+High-performance trending news platform — **Next.js 15 App Router (RSC)**, **TypeScript (strict)**, **Tailwind CSS v4 + shadcn/ui-style components**, **Prisma 6 + PostgreSQL**, tag-based **ISR**, full **News SEO** (JSON-LD, Google News sitemap), and a full **admin CMS** for hand-written articles.
 
 ## Contents
 
@@ -12,7 +12,6 @@ High-performance trending news platform — **Next.js 15 App Router (RSC)**, **T
 - [Caching / ISR model](#caching--isr-model)
 - [UI / UX model](#ui--ux-model)
 - [SEO](#seo)
-- [Content pipeline](#content-pipeline-rss--trending-keyword-match--draft)
 - [Environment variables](#environment-variables)
 - [Scripts](#scripts)
 - [Troubleshooting](#troubleshooting)
@@ -37,10 +36,8 @@ High-performance trending news platform — **Next.js 15 App Router (RSC)**, **T
 │   src/server/* ── unstable_cache(tags, revalidate) ── Prisma ── PostgreSQL │
 │   every public query is gated on status = PUBLISHED                        │
 │                                                                            │
-│  Content pipeline (standalone tsx cron job — src/pipeline/)                │
-│   Google Trends RSS + custom tags ─► spike keywords                        │
-│   outlet RSS feeds ─(5 s timeout, backoff, Retry-After)─► match ─► de-dupe │
-│                                              └─► Post rows as status=DRAFT │
+│  Admin CMS (/admin) — articles written manually in the Tiptap editor       │
+│   draft → schedule → publish  (server actions + RBAC)                      │
 │                                                                            │
 │  SEO                                                                       │
 │   ├─ NewsArticle + BreadcrumbList JSON-LD per article                      │
@@ -61,13 +58,7 @@ npm run db:check            # verify: connection, migrations, articles the site 
 npm run dev                 # http://localhost:3000
 ```
 
-Optional — try the ingestion pipeline against live feeds:
-
-```bash
-npm run pipeline:dry        # read-only: shows what would be drafted
-npm run pipeline            # writes status=DRAFT rows (invisible on the site)
-npm run pipeline:drafts     # review the editorial draft queue
-```
+Write articles from `/admin/articles/new`, then publish them from the admin panel.
 
 Production: `npm run build && npm start` (deployable on Vercel or any Node ≥ 20.9 host with Postgres).
 
@@ -136,16 +127,6 @@ src/
     posts.ts                 bySlug / latest / byCategory / search / sitemap
     categories.ts  trending.ts  serializers.ts (DTO + date revival)
   scripts/db-check.ts        `npm run db:check` entry point
-  pipeline/                  Content ingestion service (standalone tsx)
-    index.ts                 Orchestrator entry (npm run pipeline)
-    config.ts                Feed registry + Zod-validated env knobs
-    http.ts                  5 s timeout, exponential backoff, Retry-After
-    rss.ts                   rss-parser engine → NormalizedItem
-    keywords.ts              Google Trends RSS + custom tags (merge/fallback)
-    matcher.ts               Whole-phrase keyword spike matching
-    ingest.ts                Batched de-dupe + DRAFT persistence
-    list-drafts.ts           Editorial draft-queue viewer
-    logger.ts                Structured console logger
   types/index.ts             DTOs shared by RSC + API + components
 ```
 
@@ -154,12 +135,12 @@ src/
 | Model      | Key fields                                                                                                              | Notes                                                    |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `Post`     | `title`, `slug` (unique), `content`, `summary`, `tldr[]`, `coverImage`, `status`, `viewCount`, `isTrending`, `publishedAt` | `status: DRAFT \| PUBLISHED`; public paths serve PUBLISHED only |
-|            | `sourceUrl` (unique, null), `sourceName`, `matchedKeywords[]`                                                             | Wire-ingestion provenance + hard de-dupe key              |
+|            | `sourceUrl` (unique, null), `sourceName`, `matchedKeywords[]`                                                             | Optional external-source attribution + targeting keywords |
 | `Category` | `name`, `slug` (both unique)                                                                                              | Nav, archives, sitemaps                                   |
-| `Author`   | `name`, `bio`, `avatar`, `email` (unique)                                                                                 | Includes system "Newsroom Wire" pipeline author           |
+| `Author`   | `name`, `bio`, `avatar`, `email` (unique)                                                                                 | One row per staff writer (created on first save)           |
 | `Subscriber` | `email` (unique), `createdAt`                                                                                           | Newsletter signups via `/api/newsletter`                  |
 
-Indexes are tuned for the hot queries: trending (`isTrending, viewCount DESC, publishedAt DESC`), feeds (`publishedAt DESC`, `status, publishedAt DESC`), archives (`categoryId, publishedAt DESC`), and pipeline sweeps (`status, updatedAt DESC`).
+Indexes are tuned for the hot queries: trending (`isTrending, viewCount DESC, publishedAt DESC`), feeds (`publishedAt DESC`, `status, publishedAt DESC`), archives (`categoryId, publishedAt DESC`), and editorial queues (`status, updatedAt DESC`).
 
 ## Routes & API reference
 
@@ -230,27 +211,6 @@ serving the previous (often empty) result.
 - **Sitemaps**: `/sitemap.xml` (published posts + categories + static routes) and `/news-sitemap.xml` (Google News `<news:news>` blocks — publication, genres, `publication_date`; 48-hour window; ≤ 1,000 URLs per Google's guidelines). Both are referenced in `/robots.txt` alongside a `Googlebot-News` rule and `Disallow: /api/`.
 - **Draft safety**: nothing with `status = DRAFT` can reach a page, API, or sitemap — every read path filters `PUBLISHED`.
 
-## Content pipeline (RSS → trending-keyword match → DRAFT)
-
-```bash
-npm run pipeline:dry     # read-only simulation — logs what would be drafted
-npm run pipeline         # full run: writes status=DRAFT rows
-npm run pipeline:drafts  # editorial queue: provenance, keywords, source URLs
-```
-
-Flow per run:
-
-1. **Keywords** — Google Trends daily-trending RSS (`TRENDS_GEO`, default `IN`) merged with custom tags (`TRENDING_KEYWORDS`, else conservative built-ins). If Trends is unreachable the run degrades to custom tags — it never hard-fails on the bonus signal.
-2. **Ingest** — each configured outlet (TOI, Hindustan Times, NDTV, BBC World, The Verge, TechCrunch — see `src/pipeline/config.ts`) is fetched sequentially with a **5 s hard timeout**, **exponential backoff + jitter** on timeout/network/429/5xx, **`Retry-After` honoured**, permanent 4xx failing fast, and a politeness delay between hosts. A dead feed is logged and skipped; exit code 1 only if *every* feed fails (cron alert signal).
-3. **Match** — item titles are matched against the keyword set with whole-phrase, case-folded boundaries ("ai" matches *AI summit*, never *said*). Matched keywords are stored on the draft.
-4. **De-dupe** — three tiers: in-run (same story syndicated across feeds), the `sourceUrl` unique index (also guards concurrent runs via `P2002` handling), and batched case-insensitive title equality.
-5. **Persist** — survivors are written as `status: DRAFT` under the system **"Newsroom Wire"** author, into the feed's configured category (upserted), with `sourceUrl` / `sourceName` / `matchedKeywords` provenance and an attribution block in the body — ready for editorial review or AI rewriting.
-
-**Publishing a draft** (editor or automation): flip `status` to `PUBLISHED`, then call `POST /api/revalidate` with `["posts", "trending", "post:<slug>"]` — the story appears on the home feed, article route, sitemaps and trending rail immediately.
-
-**Scheduling**: any cron works —
-`*/15 * * * * cd /app && npm run pipeline` (crontab), a systemd timer, or a Vercel Cron job wrapping the entry point.
-
 ## Environment variables
 
 | Variable | Default | Purpose |
@@ -258,16 +218,8 @@ Flow per run:
 | `DATABASE_URL` | — (required) | PostgreSQL connection string |
 | `REVALIDATE_SECRET` | — (required in prod) | Shared secret for `POST /api/revalidate`; endpoint fails closed if unset |
 | `NEXT_PUBLIC_SITE_URL` | `https://headlinespikes.com` | Canonical base for metadata, JSON-LD, sitemaps |
-| `FEED_TIMEOUT_MS` | `5000` | Hard per-request timeout for all external fetches |
-| `FEED_MAX_RETRIES` | `3` | Exponential-backoff retry budget per URL |
-| `FEED_BACKOFF_BASE_MS` / `FEED_BACKOFF_MAX_MS` | `500` / `15000` | Backoff envelope (±25 % jitter) |
-| `FEED_MIN_DELAY_MS` | `750` | Politeness delay between consecutive feed requests |
-| `TRENDS_ENABLED` / `TRENDS_GEO` / `TRENDS_MAX_KEYWORDS` | `true` / `IN` / `40` | Google Trends keyword source |
-| `TRENDING_KEYWORDS` | `""` → built-ins | Extra/override spike tags, comma-separated |
-| `PIPELINE_MAX_ITEMS_PER_FEED` | `40` | Feed items inspected per source per run |
-| `LOG_LEVEL` | `info` | `debug` shows per-item de-dupe skips and retry timings |
 
-All pipeline values are Zod-validated at startup — typos fail fast with a readable message. See `.env.example`.
+See `.env.example` for the full list (auth, Cloudinary, ISR).
 
 ## Scripts
 
@@ -283,9 +235,6 @@ All pipeline values are Zod-validated at startup — typos fail fast with a read
 | `npm run db:seed`         | Seed sample content (idempotent)             |
 | `npm run db:check`        | Diagnose an empty site (DB, migrations, publish state) — exits 1 when nothing is public |
 | `npm run db:studio`       | Prisma Studio                                |
-| `npm run pipeline`        | RSS → keyword-match → DRAFT ingestion run    |
-| `npm run pipeline:dry`    | Read-only pipeline simulation                |
-| `npm run pipeline:drafts` | List the editorial draft queue               |
 
 ## Troubleshooting
 
@@ -310,7 +259,7 @@ HeadlineSpikes — database check
 
 What to do:
   • No PUBLISHED stories (8 draft, 0 scheduled). Public pages only serve
-    status = PUBLISHED — approve drafts in /admin/trending-queue.
+    status = PUBLISHED — publish drafts in /admin/articles.
 ```
 
 `GET /api/health` returns the same report as JSON (200 when the site has
@@ -322,7 +271,7 @@ something to serve, 503 otherwise) — handy for uptime monitors.
 | connection ✗ | Start Postgres / fix the URL / check firewall + `?schema=public` |
 | `migrations` ✗ (missing tables) | `npm run db:migrate` (dev) or `npm run db:deploy` (prod) |
 | `total 0` | `npm run db:seed`, or publish from `/admin/articles/new` |
-| `published 0`, drafts > 0 | Approve drafts in `/admin/trending-queue` (only `PUBLISHED` is public) |
+| `published 0`, drafts > 0 | Publish drafts in `/admin/articles` (only `PUBLISHED` is public) |
 | `published-in-future` > 0 | Those posts have a future `publishedAt`; every public query filters `publishedAt <= now()` |
 | `admin users 0` | Re-run `npm run db:seed` (it creates the `admin@`/`editor@` users) |
 
@@ -345,11 +294,10 @@ route at all, wraps itself in `<SiteChrome/>`.
 ## Production notes
 
 1. **DATABASE_URL** — use a pooled connection string (PgBouncer / Neon / Supavisor) in serverless environments; Prisma opens one pool per instance.
-2. **REVALIDATE_SECRET** — generate with `openssl rand -hex 32`; store it in your CMS / pipeline-publish hook.
+2. **REVALIDATE_SECRET** — generate with `openssl rand -hex 32`; store it in your CMS / publish hook.
 3. **Rate limiting** — the in-memory limiters (view counter, newsletter) are per-instance; move to Upstash/Redis for a multi-region fleet. The call sites are isolated (`hitRateLimit()` in each route).
-4. **Content rendering** — article bodies are either plain-text paragraphs (pipeline drafts) or sanitised Tiptap HTML (admin editor). HTML is sanitised twice: at write time (`saveArticle`) and at render time (article page) via the single allow-list policy in `src/lib/sanitize.ts`. No iframes/scripts/event handlers ever survive; X embeds render as quote-card links (no third-party JS on reader pages).
-5. **Pipeline concurrency** — safe to overlap runs (unique `sourceUrl` + P2002 handling), but a single cron instance with a lock (e.g. `flock`) keeps logs clean.
-6. **Images** — remote patterns for Unsplash/pravatar/picsum are preconfigured in `next.config.ts`; add your CDN before ingesting cover art from wire feeds (draft `coverImage` URLs are stored but only rendered once the domain is allow-listed).
+4. **Content rendering** — article bodies are sanitised Tiptap HTML (admin editor). HTML is sanitised twice: at write time (`saveArticle`) and at render time (article page) via the single allow-list policy in `src/lib/sanitize.ts`. No iframes/scripts/event handlers ever survive; X embeds render as quote-card links (no third-party JS on reader pages).
+5. **Images** — remote patterns for Unsplash/pravatar/picsum are preconfigured in `next.config.ts`; add your CDN before using external cover-art URLs (draft `coverImage` URLs are stored but only rendered once the domain is allow-listed).
 
 ### Why there is no root `loading.tsx`
 
@@ -382,18 +330,17 @@ password = `AUTH_DEV_PASSWORD`.
 
 | Route | Purpose |
 | --- | --- |
-| `/admin` | Dashboard — Total Articles, Views Today, Active Trends, Draft Ingestions cards + Recharts 7-day view chart + queue/top-5 previews |
-| `/admin/trending-queue` | Auto-ingested DRAFTs with **Approve & Edit**, **Auto-Generate Article via AI** (Gemini), **Reject** — optimistic row removal |
+| `/admin` | Dashboard — Total Articles, Views Today, Active Trends, Drafts cards + Recharts 7-day view chart + top-5 preview |
 | `/admin/articles` | @tanstack/react-table v8: URL-driven search/category/status filters + pagination (deep-linkable), client sorting, row-selection bulk **Publish/Delete**, per-row status menu |
 | `/admin/articles/new` · `/admin/articles/[id]/edit` | Tiptap v3 editor: H2/H3, lists, blockquote, images, links, **TL;DR callout** (`Ctrl+Shift+C`), **X post embed**; sidebar: slug (auto/manual), category, schedule (`datetime-local`), force-trending, Cloudinary featured image, keywords, summary, TL;DR bullets; header: Save / Schedule / Publish + **Revalidate** |
 | `/admin/categories` | Create (dialog + `useFormStatus`) / delete (FK-safe messaging) with per-category article counts |
 | `/admin/analytics` | 14-day ViewEvent chart + top-10 articles by views |
-| `/admin/settings` | ADMIN-only: integration health (Google OAuth, dev login, Cloudinary, Gemini, webhook) + team table |
+| `/admin/settings` | ADMIN-only: integration health (Google OAuth, dev login, Cloudinary, webhook) + team table |
 
 ### Technical notes
 
-- **All mutations are Server Actions** (`src/app/admin/actions.ts`): create/update article, status transitions, bulk ops, reject, AI generation, categories, revalidation, Cloudinary signature minting. Every action re-validates with Zod (`lib/admin-validations.ts`) and re-checks the session server-side.
-- **Optimistic UI** — `useOptimistic` (queue reject, articles status/bulk), pending spinners via local transition state + `useFormStatus` in dialogs.
+- **All mutations are Server Actions** (`src/app/admin/actions.ts`): create/update article, status transitions, bulk ops, categories, revalidation, Cloudinary signature minting. Every action re-validates with Zod (`lib/admin-validations.ts`) and re-checks the session server-side.
+- **Optimistic UI** — `useOptimistic` (articles status/bulk), pending spinners via local transition state + `useFormStatus` in dialogs.
 - **Analytics are real** — the public view beacon (`POST /api/posts/[slug]/view`) inserts a `ViewEvent` row in addition to incrementing `Post.viewCount`; dashboards bucket them by UTC day.
 - **Cloudinary uploads** are signed direct-from-browser: the server mints `sha1(timestamp=<ts><api_secret>)` (secret never leaves the server); with no Cloudinary env the field degrades to a URL input.
 - **Slugs** stay unique automatically (`-2`, `-3` suffixes) and changing a slug purges both old and new cache tags.
@@ -412,5 +359,4 @@ AUTH_DEV_PASSWORD=...
 CLOUDINARY_CLOUD_NAME=     # optional — featured-image uploads
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
-GEMINI_API_KEY=            # optional — "Auto-Generate Article via AI"
 ```

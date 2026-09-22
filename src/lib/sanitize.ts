@@ -6,7 +6,7 @@ import sanitizeHtml from "sanitize-html";
  * Applied TWICE by design:
  *  1. at write time in the `saveArticle` server action, and
  *  2. at render time on the public article page (defence in depth — the DB
- *     may also contain pipeline-ingested or legacy content).
+ *     may also contain legacy content).
  *
  * Allow-list covers the Tiptap schema: headings, lists, quotes, links,
  * inline markup, images, TL;DR callout divs and X-embed blockquotes.

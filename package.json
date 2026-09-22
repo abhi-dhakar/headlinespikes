@@ -15,9 +15,6 @@
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "db:check": "tsx --env-file-if-exists=.env src/scripts/db-check.ts",
     "db:studio": "prisma studio",
-    "pipeline": "tsx --env-file=.env src/pipeline/index.ts",
-    "pipeline:dry": "tsx --env-file=.env src/pipeline/index.ts --dry-run",
-    "pipeline:drafts": "tsx --env-file=.env src/pipeline/list-drafts.ts",
     "postinstall": "prisma generate"
   },
   "prisma": {
@@ -51,7 +48,6 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "recharts": "^3.10.1",
-    "rss-parser": "^3.13.0",
     "sanitize-html": "^2.17.5",
     "sitemap": "^8.0.0",
     "sonner": "^2.0.8",

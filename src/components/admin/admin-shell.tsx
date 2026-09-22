@@ -52,7 +52,6 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard, exact: true },
-  { label: "Trending Queue", href: "/admin/trending-queue", icon: Flame },
   { label: "Articles", href: "/admin/articles", icon: Newspaper },
   { label: "Categories", href: "/admin/categories", icon: FolderTree },
   { label: "Analytics", href: "/admin/analytics", icon: BarChart3 },

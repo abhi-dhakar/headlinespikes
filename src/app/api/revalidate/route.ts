@@ -6,7 +6,7 @@ import { revalidateRequestSchema } from "@/lib/validations";
 /**
  * POST /api/revalidate
  *
- * Secured on-demand ISR webhook. Call it from your CMS / publishing pipeline
+ * Secured on-demand ISR webhook. Call it from your CMS / publish tooling
  * right after a create/update/delete:
  *
  *   curl -X POST https://headlinespikes.com/api/revalidate \

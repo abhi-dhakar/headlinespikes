@@ -19,11 +19,10 @@ import {
   type ActionResult,
   type ArticleFormInput,
 } from "@/lib/admin-validations";
-import { generateArticleFromSource } from "@/lib/ai-writer";
 
 /**
  * Server Actions for every admin mutation (create / update / delete /
- * status toggle / AI generation / revalidation / upload signing).
+ * status toggle / revalidation / upload signing).
  *
  * Each action: RBAC guard → Zod validation → DB write → cache purge →
  * typed ActionResult. The UI layer adds optimistic updates + toasts.
@@ -68,7 +67,7 @@ async function resolveUniqueSlug(
 
 /** Author row backing admin-written stories (linked to the signed-in user). */
 async function resolveAuthorId(userEmail: string | null, userName: string | null) {
-  const email = userEmail?.toLowerCase() ?? "wire@headlinespikes.com";
+  const email = userEmail?.toLowerCase() ?? "author@headlinespikes.com";
   const author = await prisma.author.upsert({
     where: { email },
     update: {},
@@ -217,27 +216,6 @@ export async function setStoryStatus(
   }
 }
 
-export async function rejectDraft(
-  input: { id: string },
-): Promise<ActionResult<{ id: string }>> {
-  await requireStaff();
-  const parsed = storyIdSchema.safeParse(input);
-  if (!parsed.success) return fail("Invalid article id.");
-
-  try {
-    const updated = await prisma.post.update({
-      where: { id: parsed.data.id },
-      data: { status: "REJECTED" },
-      select: { id: true, slug: true },
-    });
-    purgeStoryCache({ slug: updated.slug });
-    return { ok: true, data: { id: updated.id } };
-  } catch (error) {
-    console.error("[admin] rejectDraft failed:", error);
-    return fail(prismaMessage(error));
-  }
-}
-
 // ── Bulk operations (articles table) ────────────────────────────────────────
 
 export async function bulkSetStatus(
@@ -282,59 +260,6 @@ export async function bulkDelete(
     return { ok: true, data: { count: result.count } };
   } catch (error) {
     console.error("[admin] bulkDelete failed:", error);
-    return fail(prismaMessage(error));
-  }
-}
-
-// ── Draft queue: AI generation ──────────────────────────────────────────────
-
-export async function autoGenerateArticle(
-  input: { id: string },
-): Promise<ActionResult<{ generator: string }>> {
-  await requireStaff();
-  const parsed = storyIdSchema.safeParse(input);
-  if (!parsed.success) return fail("Invalid article id.");
-
-  try {
-    const post = await prisma.post.findUnique({
-      where: { id: parsed.data.id },
-      select: {
-        id: true,
-        title: true,
-        summary: true,
-        content: true,
-        slug: true,
-        status: true,
-        matchedKeywords: true,
-        sourceName: true,
-        sourceUrl: true,
-      },
-    });
-    if (!post) return fail("Draft not found.");
-    if (post.status === "PUBLISHED") return fail("Story is already published.");
-
-    const generated = await generateArticleFromSource({
-      title: post.title,
-      snippet: post.summary || post.content.slice(0, 600),
-      keywords: post.matchedKeywords,
-      sourceName: post.sourceName,
-      sourceUrl: post.sourceUrl,
-    });
-
-    await prisma.post.update({
-      where: { id: post.id },
-      data: {
-        title: generated.title,
-        summary: generated.summary,
-        tldr: generated.tldr,
-        content: sanitizeArticleHtml(generated.contentHtml),
-      },
-    });
-
-    purgeStoryCache({ slug: post.slug });
-    return { ok: true, data: { generator: generated.generator } };
-  } catch (error) {
-    console.error("[admin] autoGenerateArticle failed:", error);
     return fail(prismaMessage(error));
   }
 }

@@ -53,7 +53,7 @@ export function formatCount(count: number): string {
 }
 
 /** Approximate reading time from raw content length (~200 wpm).
- *  Handles both plain-text (pipeline) and HTML (Tiptap editor) content. */
+ *  Handles both plain-text and HTML (Tiptap editor) content. */
 export function readingTime(content: string): number {
   const text = content.trimStart().startsWith("<") ? stripHtmlTags(content) : content;
   const words = text.trim().split(/\s+/).filter(Boolean).length;
