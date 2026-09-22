@@ -1,6 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
 import type { Role } from "@prisma/client";
-import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 
 /**
@@ -12,17 +11,11 @@ import Google from "next-auth/providers/google";
  *
  * Providers:
  *  - Google OAuth 2.0 (production path; hidden when env is unset)
- *  - Credentials (DEV ONLY — enabled by AUTH_DEV_LOGIN=true, validates
- *    against the seeded admin@/editor@ users with AUTH_DEV_PASSWORD).
  */
 
 const googleEnabled = Boolean(
   process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET,
 );
-
-const devLoginEnabled =
-  process.env.AUTH_DEV_LOGIN === "true" &&
-  Boolean(process.env.AUTH_DEV_PASSWORD);
 
 export const authConfig = {
   pages: {
@@ -38,37 +31,6 @@ export const authConfig = {
           Google({
             clientId: process.env.AUTH_GOOGLE_ID!,
             clientSecret: process.env.AUTH_GOOGLE_SECRET!,
-          }),
-        ]
-      : []),
-    ...(devLoginEnabled
-      ? [
-          Credentials({
-            name: "Dev Login",
-            credentials: {
-              email: { label: "Email", type: "email" },
-              password: { label: "Password", type: "password" },
-            },
-            async authorize(credentials) {
-              // Dynamic import keeps Prisma out of the edge middleware bundle.
-              const { prisma } = await import("@/lib/prisma");
-              const email = String(credentials?.email ?? "")
-                .toLowerCase()
-                .trim();
-              const password = String(credentials?.password ?? "");
-              if (!email || password !== process.env.AUTH_DEV_PASSWORD) {
-                return null;
-              }
-              const user = await prisma.user.findUnique({ where: { email } });
-              if (!user) return null;
-              return {
-                id: user.id,
-                email: user.email,
-                name: user.name,
-                image: user.image,
-                role: user.role,
-              };
-            },
           }),
         ]
       : []),
