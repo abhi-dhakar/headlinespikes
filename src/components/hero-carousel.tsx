@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 
 import { HeroStory } from "@/components/hero-story";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { PostCardDTO } from "@/types";
 
@@ -155,40 +156,35 @@ export function HeroCarousel({
                 <HeroStory
                   post={post}
                   priority={slide === 0}
-                  slideIndex={slide + 1}
-                  slideCount={count}
                 />
               </div>
             );
           })}
         </div>
 
-        {/* ── Prev / next arrows ───────────────────────────────────────── */}
-        {multi ? (
-          <>
-            <button
-              type="button"
-              onClick={prev}
-              aria-label="Previous story"
-              className="absolute top-1/2 left-3 z-10 -translate-y-1/2 rounded-full border border-white/25 bg-black/45 p-2 text-white shadow-lg backdrop-blur-sm transition hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"
-            >
-              <ChevronLeft className="size-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={next}
-              aria-label="Next story"
-              className="absolute top-1/2 right-3 z-10 -translate-y-1/2 rounded-full border border-white/25 bg-black/45 p-2 text-white shadow-lg backdrop-blur-sm transition hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"
-            >
-              <ChevronRight className="size-5" aria-hidden="true" />
-            </button>
-          </>
-        ) : null}
       </div>
+
+      {/* Auto-advance progress (hidden for reduced-motion users: no rotation) */}
+      {multi && !reducedMotion ? (
+        <div className="h-0.5 w-full overflow-hidden rounded-full bg-border">
+          <div
+            key={`${index}-${pausedByUser ? "paused" : "running"}`}
+            className="h-full origin-left bg-primary/70"
+            style={{
+              animation: `hero-progress ${interval}ms linear forwards`,
+              animationPlayState: autoPlaying ? "running" : "paused",
+            }}
+          />
+        </div>
+      ) : null}
 
       {/* ── Controls: dots + play/pause ─────────────────────────────────── */}
       {multi ? (
         <div className="flex items-center gap-3">
+          <Badge variant="secondary" className="tabular-nums">
+            {index + 1} / {count}
+          </Badge>
+
           <div className="flex flex-1 items-center gap-1.5">
             {posts.map((post, slide) => (
               <button
@@ -207,6 +203,24 @@ export function HeroCarousel({
 
           <button
             type="button"
+            onClick={prev}
+            aria-label="Previous story"
+            className="rounded-full border p-1.5 text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={next}
+            aria-label="Next story"
+            className="rounded-full border p-1.5 text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setPausedByUser((value) => !value)}
             aria-label={pausedByUser ? "Resume automatic slide rotation" : "Pause automatic slide rotation"}
             className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -218,20 +232,6 @@ export function HeroCarousel({
             )}
             {pausedByUser ? "Autoplay off" : "Autoplay on"}
           </button>
-        </div>
-      ) : null}
-
-      {/* Auto-advance progress (hidden for reduced-motion users: no rotation) */}
-      {multi && !reducedMotion ? (
-        <div className="h-0.5 w-full overflow-hidden rounded-full bg-border">
-          <div
-            key={`${index}-${pausedByUser ? "paused" : "running"}`}
-            className="h-full origin-left bg-primary/70"
-            style={{
-              animation: `hero-progress ${interval}ms linear forwards`,
-              animationPlayState: autoPlaying ? "running" : "paused",
-            }}
-          />
         </div>
       ) : null}
 

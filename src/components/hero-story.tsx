@@ -14,10 +14,6 @@ interface HeroStoryProps {
    * set this — every other slide stays lazy so the LCP budget is untouched.
    */
   priority?: boolean;
-  /** 1-based slide position, rendered as a "1 / 5" counter when > 0. */
-  slideIndex?: number;
-  /** Total number of slides (paired with `slideIndex`). */
-  slideCount?: number;
 }
 
 /**
@@ -28,7 +24,7 @@ interface HeroStoryProps {
  * + `sizes` tuned to the responsive layout. Text sits on a strong scrim for
  * WCAG contrast in both themes.
  */
-export function HeroStory({ post, priority = false, slideIndex, slideCount }: HeroStoryProps) {
+export function HeroStory({ post, priority = false }: HeroStoryProps) {
   const href = `/news/${post.slug}`;
   const image = post.coverImage ?? siteConfig.defaultCoverImage;
 
@@ -55,14 +51,9 @@ export function HeroStory({ post, priority = false, slideIndex, slideCount }: He
               <Badge className="bg-primary text-primary-foreground">
                 {post.category.name}
               </Badge>
-              <Badge className="bg-white/15 text-white ring-1 ring-white/30 backdrop-blur-sm">
+              {/* <Badge className="bg-white/15 text-white ring-1 ring-white/30 backdrop-blur-sm">
                 {post.isTrending ? "🔥 Trending" : "⭐ Editor’s pick"}
-              </Badge>
-              {slideIndex && slideCount && slideCount > 1 ? (
-                <Badge className="bg-black/35 text-white ring-1 ring-white/30 backdrop-blur-sm tabular-nums">
-                  {slideIndex} / {slideCount}
-                </Badge>
-              ) : null}
+              </Badge> */}
             </div>
 
             <h2 className="max-w-3xl font-serif text-2xl font-black leading-tight text-white sm:text-3xl lg:text-4xl">

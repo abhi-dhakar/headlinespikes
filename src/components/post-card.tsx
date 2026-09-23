@@ -83,7 +83,7 @@ export function PostCard({ post, rank, compact = false }: PostCardProps) {
         </span>
       </Link>
 
-      <CardHeader className="pt-4">
+      <CardHeader className="pt-1">
         <CardTitle className="text-lg leading-snug">
           <Link href={href} className="hover:text-primary">
             <span className="line-clamp-3">{post.title}</span>
