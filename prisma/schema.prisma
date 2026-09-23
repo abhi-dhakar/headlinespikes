@@ -68,6 +68,13 @@ model Post {
   viewCount   Int      @default(0)
   isTrending  Boolean  @default(false)
 
+  /// Admin-curated homepage hero carousel.
+  /// Only stories an editor switches ON here render in the hero — when nothing
+  /// is selected the hero falls back to the top trending stories.
+  showInHero  Boolean  @default(false)
+  /// Manual carousel position (ascending, gaps allowed). NULL = appended last.
+  heroOrder   Int?
+
   publishedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
   /// When a SCHEDULED story should flip to PUBLISHED (null = immediate).
@@ -79,6 +86,8 @@ model Post {
 
   /// Trending queries: WHERE publishedAt <= now ORDER BY viewCount DESC, publishedAt DESC
   @@index([isTrending, viewCount(sort: Desc), publishedAt(sort: Desc)], name: "post_trending_idx")
+  /// Homepage hero carousel: WHERE showInHero = true ORDER BY heroOrder ASC
+  @@index([showInHero, heroOrder(sort: Asc), publishedAt(sort: Desc)], name: "post_hero_idx")
   /// "Latest news" feed ordering
   @@index([publishedAt(sort: Desc)], name: "post_published_idx")
   /// Status-gated feeds (every public query filters status = PUBLISHED)

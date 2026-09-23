@@ -1,10 +1,10 @@
 import { EmptyFeedHint } from "@/components/empty-feed-hint";
-import { HeroStory } from "@/components/hero-story";
+import { HeroCarousel } from "@/components/hero-carousel";
 import { NewsletterBox } from "@/components/newsletter-box";
 import { PostCard } from "@/components/post-card";
 import { SearchBox } from "@/components/search-box";
 import { TopSpikesList } from "@/components/top-spikes-list";
-import { getLatestPosts } from "@/server/posts";
+import { getHeroStories, getLatestPosts } from "@/server/posts";
 import { getTrendingPosts } from "@/server/trending";
 
 /**
@@ -18,25 +18,27 @@ import { getTrendingPosts } from "@/server/trending";
 export const revalidate = 300; // mirrors REVALIDATE_INTERVALS.posts (segment config must be literal)
 
 export default async function HomePage() {
-  const [latest, trending] = await Promise.all([
-    getLatestPosts(13),
+  const [latest, trending, heroStories] = await Promise.all([
+    getLatestPosts(17),
     getTrendingPosts({ limit: 5 }),
+    getHeroStories(5),
   ]);
 
-  // Hero = #1 trending story, falling back to the newest article.
-  const hero = trending[0] ?? latest[0];
-  const breaking = latest.filter((post) => post.slug !== hero?.slug).slice(0, 8);
+  // Hero carousel = the stories an editor switched on in admin → Hero Stories
+  // (falls back to the top trending stories when nothing is curated yet).
+  const heroSlugs = new Set(heroStories.map((post) => post.slug));
+  const breaking = latest.filter((post) => !heroSlugs.has(post.slug)).slice(0, 8);
 
   return (
     <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
       {/* ── Main column ─────────────────────────────────────────────── */}
       <div className="flex min-w-0 flex-col gap-10">
-        {hero ? (
+        {heroStories.length > 0 ? (
           <section aria-labelledby="hero-heading">
             <h2 id="hero-heading" className="sr-only">
-              Featured story
+              Featured stories
             </h2>
-            <HeroStory post={hero} />
+            <HeroCarousel posts={heroStories} />
           </section>
         ) : null}
 

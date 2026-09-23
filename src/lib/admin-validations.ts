@@ -25,6 +25,8 @@ export const articleFormSchema = z
     /** ISO date string required when status = SCHEDULED. */
     scheduledAt: z.string().nullable().optional(),
     isTrending: z.boolean().default(false),
+    /** Feature this story in the homepage hero carousel (admin → Hero Stories). */
+    showInHero: z.boolean().default(false),
     targetKeywords: z.array(z.string().trim().max(60)).max(10).default([]),
   })
   .superRefine((data, ctx) => {
@@ -61,6 +63,16 @@ export const bulkIdsSchema = z.object({
 
 export const bulkStatusSchema = bulkIdsSchema.extend({
   status: z.enum(["DRAFT", "SCHEDULED", "PUBLISHED"]),
+});
+
+/** Toggle one story in / out of the homepage hero carousel. */
+export const heroToggleSchema = storyIdSchema.extend({
+  showInHero: z.boolean(),
+});
+
+/** Move a curated hero slide one position earlier / later. */
+export const heroReorderSchema = storyIdSchema.extend({
+  direction: z.enum(["up", "down"]),
 });
 
 export type ActionResult<T = undefined> =

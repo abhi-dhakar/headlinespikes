@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Save,
   Send,
+  Sparkles,
 } from "lucide-react";
 
 import { saveArticle, triggerRevalidation } from "@/app/admin/actions";
@@ -55,6 +56,8 @@ export interface EditorArticle {
   status: StoryStatus;
   scheduledAt: string | null;
   isTrending: boolean;
+  /** Curated into the homepage hero carousel. */
+  showInHero: boolean;
   targetKeywords: string[];
   categoryId: string;
   updatedAt: string;
@@ -94,6 +97,7 @@ export function EditorForm({
   const [coverImage, setCoverImage] = React.useState<string | null>(article?.coverImage ?? null);
   const [scheduledAt, setScheduledAt] = React.useState(toLocalInput(article?.scheduledAt ?? null));
   const [isTrending, setIsTrending] = React.useState(article?.isTrending ?? false);
+  const [showInHero, setShowInHero] = React.useState(article?.showInHero ?? false);
   const [keywords, setKeywords] = React.useState(article?.targetKeywords.join(", ") ?? "");
   const [pending, setPending] = React.useState<PendingAction>(null);
   const [savedAt, setSavedAt] = React.useState<string | null>(article?.updatedAt ?? null);
@@ -128,6 +132,7 @@ export function EditorForm({
       status: override ?? article?.status ?? "DRAFT",
       scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
       isTrending,
+      showInHero,
       targetKeywords: keywords
         .split(",")
         .map((keyword) => keyword.trim())
@@ -368,6 +373,23 @@ export function EditorForm({
                   checked={isTrending}
                   onCheckedChange={setIsTrending}
                   aria-label="Force article into trending"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col">
+                  <span className="flex items-center gap-1.5 text-sm">
+                    <Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />
+                    Show in hero carousel
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Homepage hero — reorder it under Admin → Hero Stories.
+                  </span>
+                </div>
+                <Switch
+                  checked={showInHero}
+                  onCheckedChange={setShowInHero}
+                  aria-label="Show this story in the homepage hero carousel"
                 />
               </div>
             </div>

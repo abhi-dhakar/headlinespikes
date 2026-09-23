@@ -15,6 +15,7 @@ import {
   Newspaper,
   PenSquare,
   Settings,
+  Sparkles,
   X,
 } from "lucide-react";
 
@@ -53,6 +54,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard, exact: true },
   { label: "Articles", href: "/admin/articles", icon: Newspaper },
+  { label: "Hero Stories", href: "/admin/hero", icon: Sparkles },
   { label: "Categories", href: "/admin/categories", icon: FolderTree },
   { label: "Analytics", href: "/admin/analytics", icon: BarChart3 },
   { label: "Settings", href: "/admin/settings", icon: Settings, adminOnly: true },

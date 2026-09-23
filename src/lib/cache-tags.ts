@@ -17,6 +17,8 @@ export const CACHE_TAGS = {
   category: (slug: string) => `category:${slug}`,
   /** The trending rail / `/api/trending` payload. */
   trending: "trending",
+  /** The curated homepage hero carousel (admin-selected stories). */
+  hero: "hero",
   /** All authors. */
   authors: "authors",
 } as const;
@@ -32,6 +34,8 @@ export const REVALIDATE_INTERVALS = {
   trending: 60,
   /** Individual articles rarely change; 5 minutes. */
   post: 300,
+  /** Hero carousel reflects editor changes; 5 minutes. */
+  hero: 300,
   /** Index/archive pages; 5 minutes. */
   posts: 300,
   /** Categories change very rarely; 1 hour. */

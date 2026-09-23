@@ -33,6 +33,7 @@ export default async function EditArticlePage({ params }: EditArticlePageProps) 
         status: article.status,
         scheduledAt: article.scheduledAt ? article.scheduledAt.toISOString() : null,
         isTrending: article.isTrending,
+        showInHero: article.showInHero,
         targetKeywords: article.targetKeywords,
         categoryId: article.categoryId,
         updatedAt: article.updatedAt.toISOString(),

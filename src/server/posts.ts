@@ -14,6 +14,7 @@ import {
   serializePostCard,
   serializePostWithRelations,
 } from "./serializers";
+import { getTrendingPosts } from "./trending";
 
 /**
  * Data-access layer for posts.
@@ -83,6 +84,53 @@ export async function getLatestPosts(take = 12): Promise<PostCardDTO[]> {
     revalidate: REVALIDATE_INTERVALS.posts,
   })(take);
   return cached.map(revivePostCard);
+}
+
+// ── Homepage hero carousel (admin-curated) ──────────────────────────────────
+
+/**
+ * Stories the newsroom hand-picked for the homepage hero carousel
+ * (admin → Hero Stories → toggle). Ordered by the manual `heroOrder`, then
+ * newest-first; only PUBLISHED stories that are already live qualify.
+ *
+ * When nothing is curated the hero falls back to the top trending stories, so
+ * the homepage is never empty on a fresh install — but as soon as an editor
+ * switches a story on, ONLY curated stories are shown.
+ */
+async function getCuratedHeroStoriesUncached(limit: number): Promise<PostCardDTO[]> {
+  try {
+    const posts = await prisma.post.findMany({
+      where: {
+        status: "PUBLISHED",
+        publishedAt: { lte: new Date() },
+        showInHero: true,
+      },
+      orderBy: [{ heroOrder: { sort: "asc", nulls: "last" } }, { publishedAt: "desc" }],
+      take: limit,
+      include: CARD_INCLUDE,
+    });
+    return posts.map(serializePostCard);
+  } catch (error) {
+    console.error("[posts] getHeroStories failed:", error);
+    return [];
+  }
+}
+
+export async function getHeroStories(limit = 5): Promise<PostCardDTO[]> {
+  const cached = await cachedData(
+    getCuratedHeroStoriesUncached,
+    ["hero-stories", String(limit)],
+    {
+      tags: [CACHE_TAGS.hero, CACHE_TAGS.posts],
+      revalidate: REVALIDATE_INTERVALS.hero,
+    },
+  )(limit);
+
+  const curated = cached.map(revivePostCard);
+
+  // Nothing curated → fall back to the top trending stories.
+  if (curated.length > 0) return curated;
+  return getTrendingPosts({ limit });
 }
 
 // ── Category archive ────────────────────────────────────────────────────────
