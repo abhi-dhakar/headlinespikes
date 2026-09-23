@@ -125,6 +125,22 @@
   }
 }
 
+/* ── Hero carousel ──────────────────────────────────────────────────────────
+   Slides translate inside a flex track (GPU transform, no layout thrash).
+   The auto-advance progress bar is paused together with the rotation via
+   `animation-play-state`, so hover / focus / reduced-motion all stay in sync
+   with the JS timer.
+   ──────────────────────────────────────────────────────────────────────── */
+
+@keyframes hero-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 /* ── Typography plugin polish for article bodies ──────────────────────────── */
 
 .prose {

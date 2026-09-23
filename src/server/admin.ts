@@ -105,6 +105,8 @@ export interface ArticleRow {
   status: StoryStatus;
   viewCount: number;
   isTrending: boolean;
+  /** Curated into the homepage hero carousel (admin → Hero Stories). */
+  showInHero: boolean;
   publishedAt: Date;
   scheduledAt: Date | null;
   updatedAt: Date;
@@ -165,6 +167,7 @@ export async function listArticles(
         status: true,
         viewCount: true,
         isTrending: true,
+        showInHero: true,
         publishedAt: true,
         scheduledAt: true,
         updatedAt: true,
@@ -182,6 +185,7 @@ export async function listArticles(
       status: post.status,
       viewCount: post.viewCount,
       isTrending: post.isTrending,
+      showInHero: post.showInHero,
       publishedAt: post.publishedAt,
       scheduledAt: post.scheduledAt,
       updatedAt: post.updatedAt,
@@ -209,6 +213,8 @@ export interface EditorArticle {
   status: StoryStatus;
   scheduledAt: Date | null;
   isTrending: boolean;
+  /** Curated into the homepage hero carousel. */
+  showInHero: boolean;
   targetKeywords: string[];
   categoryId: string;
   updatedAt: Date;
@@ -230,6 +236,7 @@ export async function getArticleForEditor(
       status: true,
       scheduledAt: true,
       isTrending: true,
+      showInHero: true,
       matchedKeywords: true,
       categoryId: true,
       updatedAt: true,
@@ -277,6 +284,7 @@ export async function getTopArticlesByViews(take = 10): Promise<ArticleRow[]> {
       status: true,
       viewCount: true,
       isTrending: true,
+      showInHero: true,
       publishedAt: true,
       scheduledAt: true,
       updatedAt: true,
@@ -291,6 +299,7 @@ export async function getTopArticlesByViews(take = 10): Promise<ArticleRow[]> {
     status: post.status,
     viewCount: post.viewCount,
     isTrending: post.isTrending,
+    showInHero: post.showInHero,
     publishedAt: post.publishedAt,
     scheduledAt: post.scheduledAt,
     updatedAt: post.updatedAt,
@@ -298,6 +307,130 @@ export async function getTopArticlesByViews(take = 10): Promise<ArticleRow[]> {
     categorySlug: post.category.slug,
     authorName: post.author.name,
   }));
+}
+
+// ── Homepage hero carousel curation ────────────────────────────────────────
+
+export interface HeroRow {
+  id: string;
+  title: string;
+  slug: string;
+  coverImage: string | null;
+  categoryName: string;
+  viewCount: number;
+  publishedAt: Date;
+  showInHero: boolean;
+  /** Manual slide position (null = unsorted / appended last). */
+  heroOrder: number | null;
+}
+
+/**
+ * Stories currently curated into the hero carousel, in slide order.
+ * Unpublished / deleted stories drop out automatically.
+ */
+export async function getHeroSelection(): Promise<HeroRow[]> {
+  const posts = await prisma.post.findMany({
+    where: { showInHero: true, status: "PUBLISHED" },
+    orderBy: [{ heroOrder: { sort: "asc", nulls: "last" } }, { publishedAt: "desc" }],
+    take: 12,
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      coverImage: true,
+      viewCount: true,
+      publishedAt: true,
+      showInHero: true,
+      heroOrder: true,
+      category: { select: { name: true } },
+    },
+  });
+
+  return posts.map((post) => ({
+    id: post.id,
+    title: post.title,
+    slug: post.slug,
+    coverImage: post.coverImage,
+    categoryName: post.category.name,
+    viewCount: post.viewCount,
+    publishedAt: post.publishedAt,
+    showInHero: post.showInHero,
+    heroOrder: post.heroOrder,
+  }));
+}
+
+export interface HeroCandidateResult {
+  rows: HeroRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
+/**
+ * Published stories an editor can add to the hero carousel (search +
+ * pagination are URL-driven, like the articles table).
+ */
+export async function listHeroCandidates(params: {
+  search?: string;
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<HeroCandidateResult> {
+  const page = Math.max(1, params.page ?? 1);
+  const pageSize = Math.min(50, Math.max(5, params.pageSize ?? 10));
+  const search = params.search?.trim();
+
+  const where = {
+    status: "PUBLISHED" as const,
+    publishedAt: { lte: new Date() },
+    ...(search
+      ? {
+          OR: [
+            { title: { contains: search, mode: "insensitive" as const } },
+            { summary: { contains: search, mode: "insensitive" as const } },
+          ],
+        }
+      : {}),
+  };
+
+  const [total, posts] = await Promise.all([
+    prisma.post.count({ where }),
+    prisma.post.findMany({
+      where,
+      orderBy: [{ showInHero: "desc" }, { publishedAt: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        coverImage: true,
+        viewCount: true,
+        publishedAt: true,
+        showInHero: true,
+        heroOrder: true,
+        category: { select: { name: true } },
+      },
+    }),
+  ]);
+
+  return {
+    rows: posts.map((post) => ({
+      id: post.id,
+      title: post.title,
+      slug: post.slug,
+      coverImage: post.coverImage,
+      categoryName: post.category.name,
+      viewCount: post.viewCount,
+      publishedAt: post.publishedAt,
+      showInHero: post.showInHero,
+      heroOrder: post.heroOrder,
+    })),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
 }
 
 export interface AdminUserRow {

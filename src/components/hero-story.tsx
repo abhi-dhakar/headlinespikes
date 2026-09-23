@@ -9,17 +9,26 @@ import type { PostCardDTO } from "@/types";
 
 interface HeroStoryProps {
   post: PostCardDTO;
+  /**
+   * Load the cover image eagerly. Only the FIRST slide of the carousel should
+   * set this — every other slide stays lazy so the LCP budget is untouched.
+   */
+  priority?: boolean;
+  /** 1-based slide position, rendered as a "1 / 5" counter when > 0. */
+  slideIndex?: number;
+  /** Total number of slides (paired with `slideIndex`). */
+  slideCount?: number;
 }
 
 /**
- * Homepage hero — the #1 trending story, full-bleed image with gradient
- * scrim, overlaid headline, author and timestamp.
+ * Homepage hero slide — full-bleed image with gradient scrim, overlaid
+ * headline, author and timestamp.
  *
- * CLS/perf: fixed aspect-ratio frame + `priority` LCP image + `sizes` tuned
- * to the responsive layout. Text sits on a strong scrim for WCAG contrast in
- * both themes.
+ * CLS/perf: fixed aspect-ratio frame + `priority` LCP image on the first slide
+ * + `sizes` tuned to the responsive layout. Text sits on a strong scrim for
+ * WCAG contrast in both themes.
  */
-export function HeroStory({ post }: HeroStoryProps) {
+export function HeroStory({ post, priority = false, slideIndex, slideCount }: HeroStoryProps) {
   const href = `/news/${post.slug}`;
   const image = post.coverImage ?? siteConfig.defaultCoverImage;
 
@@ -31,7 +40,7 @@ export function HeroStory({ post }: HeroStoryProps) {
             src={image}
             alt={post.title}
             fill
-            priority
+            priority={priority}
             sizes="(max-width: 1024px) 100vw, 640px"
             className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
           />
@@ -47,8 +56,13 @@ export function HeroStory({ post }: HeroStoryProps) {
                 {post.category.name}
               </Badge>
               <Badge className="bg-white/15 text-white ring-1 ring-white/30 backdrop-blur-sm">
-                🔥 #1 Trending
+                {post.isTrending ? "🔥 Trending" : "⭐ Editor’s pick"}
               </Badge>
+              {slideIndex && slideCount && slideCount > 1 ? (
+                <Badge className="bg-black/35 text-white ring-1 ring-white/30 backdrop-blur-sm tabular-nums">
+                  {slideIndex} / {slideCount}
+                </Badge>
+              ) : null}
             </div>
 
             <h2 className="max-w-3xl font-serif text-2xl font-black leading-tight text-white sm:text-3xl lg:text-4xl">

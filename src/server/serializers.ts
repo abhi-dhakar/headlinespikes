@@ -98,6 +98,7 @@ export function serializePostCard(post: PostCardRow): PostCardDTO {
     summary: post.summary,
     coverImage: post.coverImage,
     viewCount: post.viewCount,
+    isTrending: post.isTrending,
     publishedAt: toDate(post.publishedAt),
     category: serializeCategory(post.category),
     author: { name: post.author.name, avatar: post.author.avatar },

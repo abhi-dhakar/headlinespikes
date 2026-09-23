@@ -51,12 +51,15 @@ type PostSeed = {
   viewCount: number;
   isTrending: boolean;
   hoursAgo: number;
+  /** Curate into the homepage hero carousel (order follows POSTS order). */
+  showInHero?: boolean;
 };
 
 const POSTS: PostSeed[] = [
   {
     title: "India's AI Mission Sanctions 4,000 GPUs to Startup Ecosystem",
     slug: "india-ai-mission-4000-gpus-startups",
+    showInHero: true,
     summary:
       "TL;DR — The government will subsidise 4,000 GPUs for Indian startups, with applications opening next month under the IndiaAI Mission.",
     tldr: [
@@ -76,6 +79,7 @@ const POSTS: PostSeed[] = [
   {
     title: "Parliament Clears Data Protection Amendment Bill After Marathon Session",
     slug: "parliament-clears-data-protection-amendment-bill",
+    showInHero: true,
     summary:
       "TL;DR — The Data Protection Amendment Bill passed both Houses after a 14-hour session, tightening penalties for data breaches and exempting small businesses.",
     tldr: [
@@ -95,6 +99,7 @@ const POSTS: PostSeed[] = [
   {
     title: "India Clinch Series Thriller With Last-Ball Six in Mumbai",
     slug: "india-clinch-series-thriller-last-ball-six",
+    showInHero: true,
     summary:
       "TL;DR — A last-ball six sealed a two-wicket win and a 3–1 series for India in front of a sold-out Wankhede crowd.",
     tldr: [
@@ -262,6 +267,7 @@ async function main(): Promise<void> {
   );
 
   const now = Date.now();
+  let heroSlot = 0;
 
   for (const post of POSTS) {
     const author = authors.get(post.authorEmail);
@@ -271,6 +277,9 @@ async function main(): Promise<void> {
     }
 
     const publishedAt = new Date(now - post.hoursAgo * 60 * 60 * 1000);
+    const showInHero = post.showInHero ?? false;
+    // Curated slides keep the order they appear in this file.
+    const heroOrder = showInHero ? heroSlot++ : null;
 
     await prisma.post.upsert({
       where: { slug: post.slug },
@@ -282,6 +291,8 @@ async function main(): Promise<void> {
         coverImage: post.coverImage,
         viewCount: post.viewCount,
         isTrending: post.isTrending,
+        showInHero,
+        heroOrder,
         publishedAt,
       },
       create: {
@@ -295,6 +306,8 @@ async function main(): Promise<void> {
         authorId: author.id,
         viewCount: post.viewCount,
         isTrending: post.isTrending,
+        showInHero,
+        heroOrder,
         publishedAt,
       },
     });

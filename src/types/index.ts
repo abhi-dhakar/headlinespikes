@@ -55,6 +55,8 @@ export interface PostCardDTO {
   summary: string;
   coverImage: string | null;
   viewCount: number;
+  /** Editorial "force trending" flag — drives the card/hero trending badge. */
+  isTrending: boolean;
   publishedAt: Date;
   category: CategoryDTO;
   author: Pick<AuthorDTO, "name" | "avatar">;

@@ -8,13 +8,15 @@ import { signOut } from "@/auth";
 import { requireAdmin, requireStaff } from "@/lib/auth-guards";
 import { prisma } from "@/lib/prisma";
 import { sanitizeArticleHtml } from "@/lib/sanitize";
-import { purgeCategoryCache, purgeStoryCache } from "@/lib/story-cache";
+import { purgeCategoryCache, purgeHeroCache, purgeStoryCache } from "@/lib/story-cache";
 import { slugify } from "@/lib/utils";
 import {
   articleFormSchema,
   bulkIdsSchema,
   bulkStatusSchema,
   categoryFormSchema,
+  heroReorderSchema,
+  heroToggleSchema,
   storyIdSchema,
   type ActionResult,
   type ArticleFormInput,
@@ -65,6 +67,15 @@ async function resolveUniqueSlug(
   return `${base.slice(0, 300)}-${Date.now().toString(36)}`;
 }
 
+/** Next free carousel slot — curated stories are ordered 0..n-1. */
+async function nextHeroOrder(): Promise<number> {
+  const { _max } = await prisma.post.aggregate({
+    where: { showInHero: true },
+    _max: { heroOrder: true },
+  });
+  return (_max.heroOrder ?? -1) + 1;
+}
+
 /** Author row backing admin-written stories (linked to the signed-in user). */
 async function resolveAuthorId(userEmail: string | null, userName: string | null) {
   const email = userEmail?.toLowerCase() ?? "author@headlinespikes.com";
@@ -109,13 +120,28 @@ export async function saveArticle(
       // ── Update ──
       const existing = await prisma.post.findUnique({
         where: { id: data.id },
-        select: { id: true, slug: true, status: true, categoryId: true, category: { select: { slug: true } } },
+        select: {
+          id: true,
+          slug: true,
+          status: true,
+          showInHero: true,
+          categoryId: true,
+          category: { select: { slug: true } },
+        },
       });
       if (!existing) return fail("Article not found.");
 
       const slug = await resolveUniqueSlug(desiredSlug, existing.id);
       const nowPublished =
         data.status === "PUBLISHED" && existing.status !== "PUBLISHED";
+
+      // Hero carousel position only changes when the toggle actually flips.
+      let heroOrder: number | null | undefined;
+      if (data.showInHero && !existing.showInHero) {
+        heroOrder = await nextHeroOrder();
+      } else if (!data.showInHero && existing.showInHero) {
+        heroOrder = null;
+      }
 
       const updated = await prisma.post.update({
         where: { id: existing.id },
@@ -130,6 +156,8 @@ export async function saveArticle(
           status: data.status,
           scheduledAt,
           isTrending: data.isTrending,
+          showInHero: data.showInHero,
+          ...(heroOrder !== undefined ? { heroOrder } : {}),
           matchedKeywords: data.targetKeywords.filter(Boolean),
           ...(nowPublished ? { publishedAt: new Date() } : {}),
         },
@@ -139,6 +167,7 @@ export async function saveArticle(
       purgeStoryCache({ slug: updated.slug });
       if (slug !== existing.slug) purgeStoryCache({ slug: existing.slug });
       purgeCategoryCache(existing.category.slug);
+      if (heroOrder !== undefined) purgeHeroCache();
       return { ok: true, data: updated };
     }
 
@@ -146,6 +175,7 @@ export async function saveArticle(
     const authorId = await resolveAuthorId(user.email, user.name);
     const slug = await resolveUniqueSlug(desiredSlug);
     const nowPublished = data.status === "PUBLISHED";
+    const heroOrder = data.showInHero ? await nextHeroOrder() : null;
 
     const created = await prisma.post.create({
       data: {
@@ -160,6 +190,8 @@ export async function saveArticle(
         status: data.status,
         scheduledAt,
         isTrending: data.isTrending,
+        showInHero: data.showInHero,
+        heroOrder,
         matchedKeywords: data.targetKeywords.filter(Boolean),
         viewCount: 0,
         ...(nowPublished ? { publishedAt: new Date() } : {}),
@@ -169,6 +201,7 @@ export async function saveArticle(
 
     purgeStoryCache({ slug: created.slug });
     purgeCategoryCache();
+    if (data.showInHero) purgeHeroCache();
     return { ok: true, data: created };
   } catch (error) {
     console.error("[admin] saveArticle failed:", error);
@@ -209,6 +242,7 @@ export async function setStoryStatus(
     });
 
     purgeStoryCache({ slug: existing.slug });
+    purgeHeroCache(); // publishing / unpublishing changes the hero line-up
     return { ok: true, data: { slug: existing.slug, status: input.status } };
   } catch (error) {
     console.error("[admin] setStoryStatus failed:", error);
@@ -236,6 +270,7 @@ export async function bulkSetStatus(
     });
     purgeStoryCache();
     purgeCategoryCache();
+    purgeHeroCache();
     return { ok: true, data: { count: result.count } };
   } catch (error) {
     console.error("[admin] bulkSetStatus failed:", error);
@@ -257,9 +292,109 @@ export async function bulkDelete(
     });
     purgeStoryCache();
     purgeCategoryCache();
+    purgeHeroCache();
     return { ok: true, data: { count: result.count } };
   } catch (error) {
     console.error("[admin] bulkDelete failed:", error);
+    return fail(prismaMessage(error));
+  }
+}
+
+// ── Homepage hero carousel curation ─────────────────────────────────────────
+
+/**
+ * Add / remove one story from the homepage hero carousel.
+ *
+ * Enabling appends the story as the last slide (`heroOrder = max + 1`);
+ * disabling clears its position. Only curated stories render in the hero —
+ * when the selection is empty the homepage falls back to top trending.
+ */
+export async function setHeroStory(
+  input: { id: string; showInHero: boolean },
+): Promise<ActionResult<{ id: string; showInHero: boolean; title: string }>> {
+  await requireStaff();
+  const parsed = heroToggleSchema.safeParse(input);
+  if (!parsed.success) return fail("Invalid hero selection.");
+
+  try {
+    const post = await prisma.post.findUnique({
+      where: { id: parsed.data.id },
+      select: { id: true, title: true, showInHero: true },
+    });
+    if (!post) return fail("Article not found.");
+
+    const heroOrder = parsed.data.showInHero ? await nextHeroOrder() : null;
+
+    await prisma.post.update({
+      where: { id: post.id },
+      data: { showInHero: parsed.data.showInHero, heroOrder },
+    });
+
+    purgeHeroCache();
+    return {
+      ok: true,
+      data: { id: post.id, showInHero: parsed.data.showInHero, title: post.title },
+    };
+  } catch (error) {
+    console.error("[admin] setHeroStory failed:", error);
+    return fail(prismaMessage(error));
+  }
+}
+
+/** Swap a hero slide with its neighbour (`up` = earlier, `down` = later). */
+export async function reorderHeroStory(
+  input: { id: string; direction: "up" | "down" },
+): Promise<ActionResult<{ id: string }>> {
+  await requireStaff();
+  const parsed = heroReorderSchema.safeParse(input);
+  if (!parsed.success) return fail("Invalid hero reorder request.");
+
+  try {
+    const slides = await prisma.post.findMany({
+      where: { showInHero: true },
+      orderBy: [{ heroOrder: { sort: "asc", nulls: "last" } }, { publishedAt: "desc" }],
+      select: { id: true },
+      take: 12,
+    });
+
+    const index = slides.findIndex((slide) => slide.id === parsed.data.id);
+    if (index === -1) return fail("That story is not in the hero carousel.");
+
+    const target = parsed.data.direction === "up" ? index - 1 : index + 1;
+    if (target < 0 || target >= slides.length) {
+      return { ok: true, data: { id: parsed.data.id } }; // already at the edge
+    }
+
+    const order = slides.map((slide) => slide.id);
+    [order[index], order[target]] = [order[target]!, order[index]!];
+
+    // Persist compact positions 0..n-1 so future inserts/reorders stay stable.
+    await prisma.$transaction(
+      order.map((id, position) =>
+        prisma.post.update({ where: { id }, data: { heroOrder: position } }),
+      ),
+    );
+
+    purgeHeroCache();
+    return { ok: true, data: { id: parsed.data.id } };
+  } catch (error) {
+    console.error("[admin] reorderHeroStory failed:", error);
+    return fail(prismaMessage(error));
+  }
+}
+
+/** Empty the curation set — the hero then falls back to top trending. */
+export async function clearHeroStories(): Promise<ActionResult<{ count: number }>> {
+  await requireStaff();
+  try {
+    const result = await prisma.post.updateMany({
+      where: { showInHero: true },
+      data: { showInHero: false, heroOrder: null },
+    });
+    purgeHeroCache();
+    return { ok: true, data: { count: result.count } };
+  } catch (error) {
+    console.error("[admin] clearHeroStories failed:", error);
     return fail(prismaMessage(error));
   }
 }
@@ -324,6 +459,7 @@ export async function triggerRevalidation(
   try {
     purgeStoryCache({ slug: input.slug });
     purgeCategoryCache();
+    purgeHeroCache();
     // Belt & braces: also purge the fully-rendered route caches.
     try {
       revalidatePath("/");

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { bulkDelete, bulkSetStatus, setStoryStatus } from "@/app/admin/actions";
+import { bulkDelete, bulkSetStatus, setHeroStory, setStoryStatus } from "@/app/admin/actions";
 import { StoryStatusBadge } from "@/components/admin/story-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -54,6 +54,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -104,15 +105,30 @@ export function ArticlesTable({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const [bulkPending, setBulkPending] = React.useState<"publish" | "delete" | null>(null);
   const [searchText, setSearchText] = React.useState(query.q);
+  const [heroPendingId, setHeroPendingId] = React.useState<string | null>(null);
 
   const [optimisticRows, patchRows] = React.useOptimistic(
     rows,
-    (state: ArticleRow[], patch: { ids: string[]; status?: ArticleRow["status"]; remove?: boolean }) =>
+    (
+      state: ArticleRow[],
+      patch: {
+        ids: string[];
+        status?: ArticleRow["status"];
+        remove?: boolean;
+        showInHero?: boolean;
+      },
+    ) =>
       patch.remove
         ? state.filter((row) => !patch.ids.includes(row.id))
         : state.map((row) =>
-            patch.ids.includes(row.id) && patch.status
-              ? { ...row, status: patch.status }
+            patch.ids.includes(row.id)
+              ? {
+                  ...row,
+                  ...(patch.status ? { status: patch.status } : {}),
+                  ...(patch.showInHero !== undefined
+                    ? { showInHero: patch.showInHero }
+                    : {}),
+                }
               : row,
           ),
   );
@@ -179,6 +195,30 @@ export function ArticlesTable({
         router.refresh();
       }
     });
+  }
+
+  /** Feature / un-feature a story in the homepage hero carousel. */
+  async function handleHeroToggle(row: ArticleRow, value: boolean) {
+    setHeroPendingId(row.id);
+    React.startTransition(() => patchRows({ ids: [row.id], showInHero: value }));
+
+    try {
+      const result = await setHeroStory({ id: row.id, showInHero: value });
+      if (result.ok) {
+        toast.success(
+          value
+            ? `“${row.title}” added to the hero carousel`
+            : `“${row.title}” removed from the hero carousel`,
+        );
+      } else {
+        toast.error(result.error);
+      }
+    } catch {
+      toast.error("Network error — please retry");
+    } finally {
+      setHeroPendingId(null);
+      router.refresh();
+    }
   }
 
   async function handleRowStatus(row: ArticleRow, status: "DRAFT" | "PUBLISHED") {
@@ -276,6 +316,24 @@ export function ArticlesTable({
           </span>
         ),
         size: 110,
+      },
+      {
+        id: "hero",
+        header: "Hero",
+        cell: ({ row }) => {
+          const article = row.original;
+          return (
+            <div className="flex justify-center">
+              <Switch
+                checked={article.showInHero}
+                disabled={heroPendingId === article.id}
+                onCheckedChange={(value) => void handleHeroToggle(article, value)}
+                aria-label={`Show “${article.title}” in the hero carousel`}
+              />
+            </div>
+          );
+        },
+        size: 64,
       },
       {
         id: "actions",

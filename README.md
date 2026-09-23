@@ -136,11 +136,12 @@ src/
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `Post`     | `title`, `slug` (unique), `content`, `summary`, `tldr[]`, `coverImage`, `status`, `viewCount`, `isTrending`, `publishedAt` | `status: DRAFT \| PUBLISHED`; public paths serve PUBLISHED only |
 |            | `sourceUrl` (unique, null), `sourceName`, `matchedKeywords[]`                                                             | Optional external-source attribution + targeting keywords |
+|            | `showInHero` (bool), `heroOrder` (int, null)                                                                              | Homepage hero-carousel curation (admin → Hero Stories) |
 | `Category` | `name`, `slug` (both unique)                                                                                              | Nav, archives, sitemaps                                   |
 | `Author`   | `name`, `bio`, `avatar`, `email` (unique)                                                                                 | One row per staff writer (created on first save)           |
 | `Subscriber` | `email` (unique), `createdAt`                                                                                           | Newsletter signups via `/api/newsletter`                  |
 
-Indexes are tuned for the hot queries: trending (`isTrending, viewCount DESC, publishedAt DESC`), feeds (`publishedAt DESC`, `status, publishedAt DESC`), archives (`categoryId, publishedAt DESC`), and editorial queues (`status, updatedAt DESC`).
+Indexes are tuned for the hot queries: trending (`isTrending, viewCount DESC, publishedAt DESC`), hero (`showInHero, heroOrder ASC, publishedAt DESC`), feeds (`publishedAt DESC`, `status, publishedAt DESC`), archives (`categoryId, publishedAt DESC`), and editorial queues (`status, updatedAt DESC`).
 
 ## Routes & API reference
 
@@ -188,6 +189,7 @@ serving the previous (often empty) result.
 | Article page         | `posts`, `post:<slug>`     | 300 s      |
 | Home / archives      | `posts`, `category:<slug>` | 300 s      |
 | Trending rail/page/API | `trending`, `posts`      | 60 s       |
+| Hero carousel        | `hero`, `posts`            | 300 s      |
 | Categories (nav)     | `categories`               | 3600 s     |
 
 - All data access goes through `unstable_cache` in `src/server/*`, so one `revalidateTag("posts")` refreshes every list, article **and** sitemap at once.
@@ -333,6 +335,7 @@ password = `AUTH_DEV_PASSWORD`.
 | `/admin` | Dashboard — Total Articles, Views Today, Active Trends, Drafts cards + Recharts 7-day view chart + top-5 preview |
 | `/admin/articles` | @tanstack/react-table v8: URL-driven search/category/status filters + pagination (deep-linkable), client sorting, row-selection bulk **Publish/Delete**, per-row status menu |
 | `/admin/articles/new` · `/admin/articles/[id]/edit` | Tiptap v3 editor: H2/H3, lists, blockquote, images, links, **TL;DR callout** (`Ctrl+Shift+C`), **X post embed**; sidebar: slug (auto/manual), category, schedule (`datetime-local`), force-trending, Cloudinary featured image, keywords, summary, TL;DR bullets; header: Save / Schedule / Publish + **Revalidate** |
+| `/admin/hero` | **Hero Stories** — curate the homepage hero carousel: switch published stories on/off, reorder slides (up/down), clear the selection |
 | `/admin/categories` | Create (dialog + `useFormStatus`) / delete (FK-safe messaging) with per-category article counts |
 | `/admin/analytics` | 14-day ViewEvent chart + top-10 articles by views |
 | `/admin/settings` | ADMIN-only: integration health (Google OAuth, dev login, Cloudinary, webhook) + team table |
@@ -343,6 +346,7 @@ password = `AUTH_DEV_PASSWORD`.
 - **Optimistic UI** — `useOptimistic` (articles status/bulk), pending spinners via local transition state + `useFormStatus` in dialogs.
 - **Analytics are real** — the public view beacon (`POST /api/posts/[slug]/view`) inserts a `ViewEvent` row in addition to incrementing `Post.viewCount`; dashboards bucket them by UTC day.
 - **Cloudinary uploads** are signed direct-from-browser: the server mints `sha1(timestamp=<ts><api_secret>)` (secret never leaves the server); with no Cloudinary env the field degrades to a URL input.
+- **Hero carousel curation** — `showInHero` / `heroOrder` on `Post`. Toggling from `/admin/hero`, the articles table or the editor sidebar writes the flag and purges the dedicated `hero` cache tag (+ `/`), so the public homepage carousel updates immediately. The carousel renders **only** the curated stories; when the selection is empty it falls back to the top trending stories, and hero stories are excluded from the "Breaking Stories" grid below.
 - **Slugs** stay unique automatically (`-2`, `-3` suffixes) and changing a slug purges both old and new cache tags.
 - **Revalidation** — the editor's Revalidate button purges story/category tags + paths directly; the public `POST /api/revalidate` webhook (`{tags, paths}` + `?secret=`) remains for external callers.
 - Admin layouts are `force-dynamic` with `robots: noindex, nofollow`; the login page renders the Google button only when OAuth env vars exist.
