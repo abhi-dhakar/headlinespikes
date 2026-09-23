@@ -78,7 +78,7 @@ export function TrendingTicker({ items }: TrendingTickerProps) {
   if (items.length === 0) return null;
 
   // ~5s of scroll per headline, clamped so tiny/huge lists stay sane.
-  const duration = `${Math.min(Math.max(items.length * 5, 20), 60)}s`;
+  const duration = `${Math.min(Math.max(items.length * 5, 40), 180)}s`;
 
   return (
     <div

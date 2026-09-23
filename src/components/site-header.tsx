@@ -2,6 +2,10 @@ import Link from "next/link";
 import { Flame } from "lucide-react";
 
 import { MobileNav } from "@/components/mobile-nav";
+import {
+  SiteHeaderCategories,
+  SiteHeaderTrending,
+} from "@/components/site-header-links";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TrendingTicker } from "@/components/trending-ticker";
 import { getCategories } from "@/server/categories";
@@ -51,30 +55,11 @@ export async function SiteHeader() {
             </Link>
 
             {/* Category nav (desktop) */}
-            <nav aria-label="Categories" className="hidden md:block">
-              <ul className="flex items-center gap-1 text-sm font-medium">
-                {categories.map((category) => (
-                  <li key={category.id}>
-                    <Link
-                      href={`/category/${category.slug}`}
-                      className="rounded-md px-3 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    >
-                      {category.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+            <SiteHeaderCategories categories={categories} />
 
             {/* Right cluster */}
             <div className="flex items-center gap-1">
-              <Link
-                href="/trending"
-                className="mr-1 hidden items-center gap-1.5 rounded-md bg-primary/10 px-3 py-1.5 text-sm font-semibold text-primary ring-1 ring-primary/30 transition-colors hover:bg-primary hover:text-primary-foreground sm:inline-flex"
-              >
-                <Flame className="size-4" aria-hidden="true" />
-                Trending
-              </Link>
+              <SiteHeaderTrending />
               <ThemeToggle />
               <MobileNav categories={categories} />
             </div>

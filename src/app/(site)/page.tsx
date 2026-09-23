@@ -66,8 +66,9 @@ export default async function HomePage() {
         aria-label="Sidebar"
         className="flex flex-col gap-6 lg:sticky lg:top-28"
       >
+         <SearchBox />
         <TopSpikesList posts={trending} />
-        <SearchBox />
+       
         <NewsletterBox />
       </aside>
     </div>
