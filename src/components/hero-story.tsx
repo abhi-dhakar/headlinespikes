@@ -60,9 +60,9 @@ export function HeroStory({ post, priority = false }: HeroStoryProps) {
               {post.title}
             </h2>
 
-            <p className="line-clamp-2 max-w-2xl text-sm text-white/85 sm:text-base">
+            {/* <p className="line-clamp-2 max-w-2xl text-sm text-white/85 sm:text-base">
               {post.summary}
-            </p>
+            </p> */}
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/80 sm:text-sm">
               <span className="flex items-center gap-1.5 font-medium text-white">
