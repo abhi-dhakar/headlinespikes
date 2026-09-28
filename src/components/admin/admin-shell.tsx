@@ -54,6 +54,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard, exact: true },
   { label: "Articles", href: "/admin/articles", icon: Newspaper },
+  { label: "AI Trends", href: "/admin/trends", icon: Flame },
   { label: "Hero Stories", href: "/admin/hero", icon: Sparkles },
   { label: "Categories", href: "/admin/categories", icon: FolderTree },
   { label: "Analytics", href: "/admin/analytics", icon: BarChart3 },

@@ -207,7 +207,10 @@ export interface EditorArticle {
   title: string;
   slug: string;
   content: string;
+  subtitle: string | null;
   summary: string;
+  seoTitle: string | null;
+  metaDescription: string | null;
   tldr: string[];
   coverImage: string | null;
   status: StoryStatus;
@@ -216,7 +219,17 @@ export interface EditorArticle {
   /** Curated into the homepage hero carousel. */
   showInHero: boolean;
   targetKeywords: string[];
+  tags: string[];
   categoryId: string;
+  sourceTrendId: string | null;
+  sources: Array<{
+    title: string;
+    url: string;
+    publisher: string | null;
+    publishedAt: Date | null;
+    sourceType: string;
+    priority: number | null;
+  }>;
   updatedAt: Date;
 }
 
@@ -230,7 +243,10 @@ export async function getArticleForEditor(
       title: true,
       slug: true,
       content: true,
+      subtitle: true,
       summary: true,
+      seoTitle: true,
+      metaDescription: true,
       tldr: true,
       coverImage: true,
       status: true,
@@ -238,7 +254,13 @@ export async function getArticleForEditor(
       isTrending: true,
       showInHero: true,
       matchedKeywords: true,
+      tags: true,
       categoryId: true,
+      trendId: true,
+      articleSources: {
+        orderBy: [{ priority: "asc" }, { publishedAt: "desc" }],
+        select: { title: true, url: true, publisher: true, publishedAt: true, sourceType: true, priority: true },
+      },
       updatedAt: true,
     },
   });
@@ -247,6 +269,9 @@ export async function getArticleForEditor(
   return {
     ...post,
     targetKeywords: post.matchedKeywords,
+    tags: post.tags,
+    sourceTrendId: post.trendId,
+    sources: post.articleSources,
   };
 }
 

@@ -36,8 +36,8 @@ High-performance trending news platform — **Next.js 15 App Router (RSC)**, **T
 │   src/server/* ── unstable_cache(tags, revalidate) ── Prisma ── PostgreSQL │
 │   every public query is gated on status = PUBLISHED                        │
 │                                                                            │
-│  Admin CMS (/admin) — articles written manually in the Tiptap editor       │
-│   draft → schedule → publish  (server actions + RBAC)                      │
+│  Admin CMS (/admin) — editorial Tiptap workflow + AI-assisted trend drafts  │
+│   source-backed draft → human review → schedule/publish (staff RBAC)       │
 │                                                                            │
 │  SEO                                                                       │
 │   ├─ NewsArticle + BreadcrumbList JSON-LD per article                      │
@@ -52,7 +52,7 @@ High-performance trending news platform — **Next.js 15 App Router (RSC)**, **T
 ```bash
 cp .env.example .env        # set DATABASE_URL + REVALIDATE_SECRET (openssl rand -hex 32)
 npm install                 # runs `prisma generate` via postinstall
-npm run db:migrate          # apply all 3 migrations (or db:push for prototyping)
+npm run db:migrate          # apply all committed migrations (or db:push for prototyping)
 npm run db:seed             # 8 sample articles, 6 categories, 4 authors
 npm run db:check            # verify: connection, migrations, articles the site can serve
 npm run dev                 # http://localhost:3000
@@ -81,7 +81,7 @@ src/
       trending/page.tsx      Full trending board (60 s ISR)
       search/page.tsx        Query-driven search (force-dynamic, noindex)
       not-found.tsx error.tsx  404 + error boundary inside the site chrome
-    admin/                   ADMIN PANEL — own sidebar/header, no site chrome
+    admin/                   ADMIN PANEL — includes /admin/trends + article editor
     sitemap.ts               /sitemap.xml
     news-sitemap.xml/route.ts  Google News sitemap (<news:news> extensions)
     robots.ts                /robots.txt
@@ -92,6 +92,9 @@ src/
       revalidate/route.ts        POST — secret-secured tag/path purge webhook
       posts/[slug]/view/route.ts POST — view counter (beacon) + rate limit
       newsletter/route.ts        POST — subscribe (idempotent, rate-limited)
+      admin/trends/              Staff-only refresh/list/research/generate/ignore APIs
+      admin/articles/[id]/regenerate/  Staff-only AI draft section regeneration
+      cron/trends/route.ts       GET/POST — secret-protected scheduled refresh
   components/
     ui/                      button, card, badge, input, skeleton (shadcn-style)
     site-header.tsx          Sticky masthead: logo, nav, toggle + ticker row
@@ -124,6 +127,7 @@ src/
     validations.ts           Zod schemas for every API input
     utils.ts                 cn(), formatters, slugify, deriveTldrPoints
   server/                    Data-access layer (all `server-only`)
+    ai-news/                 Replaceable trend/search/AI providers, research, scoring, draft services
     posts.ts                 bySlug / latest / byCategory / search / sitemap
     categories.ts  trending.ts  serializers.ts (DTO + date revival)
   scripts/db-check.ts        `npm run db:check` entry point
@@ -140,6 +144,8 @@ src/
 | `Category` | `name`, `slug` (both unique)                                                                                              | Nav, archives, sitemaps                                   |
 | `Author`   | `name`, `bio`, `avatar`, `email` (unique)                                                                                 | One row per staff writer (created on first save)           |
 | `Subscriber` | `email` (unique), `createdAt`                                                                                           | Newsletter signups via `/api/newsletter`                  |
+| `Trend` / `TrendProviderCache` | Normalized country/query, provider snapshots, score factors, analysis/research/verification JSON, editorial status | Deduplicated opportunity queue + shared provider cache |
+| `ArticleSource` | Article relation, validated URL/hash, publisher, dates, source type/priority | Durable citations shown in the editor and draft source section |
 
 Indexes are tuned for the hot queries: trending (`isTrending, viewCount DESC, publishedAt DESC`), hero (`showInHero, heroOrder ASC, publishedAt DESC`), feeds (`publishedAt DESC`, `status, publishedAt DESC`), archives (`categoryId, publishedAt DESC`), and editorial queues (`status, updatedAt DESC`).
 
@@ -167,6 +173,10 @@ Unknown slugs return a true **404** (no soft-404s — see [Production notes](#pr
 | `/api/health`                | GET    | public (no secrets; error text only outside production) | `200` when the DB is reachable + migrated + has public stories, else `503` with the exact reason |
 | `/api/posts/[slug]/view`     | POST   | public (rate-limited 1 hit / 30 s per IP+slug) | Increments `viewCount` (PUBLISHED only), revalidates `trending` + `post:<slug>`; `200/204/404` |
 | `/api/newsletter`            | POST   | public (rate-limited 5 / 10 min per IP) | Idempotent subscribe → `Subscriber`; `201` new / `200` already / `400` / `429`   |
+| `/api/admin/trends`           | GET    | signed-in `ADMIN` / `EDITOR` | List opportunities with country, category, status, volume, sort and time filters |
+| `/api/admin/trends/{analyze,research,generate,ignore}` | POST | signed-in staff | Refresh cached trends, research, create DRAFT only, or ignore; JSON validation + no-store responses |
+| `/api/admin/articles/[id]/regenerate` | POST | signed-in staff | Regenerate a draft section; source/claim validation and draft-only guard |
+| `/api/cron/trends`             | GET/POST | Bearer `TRENDS_CRON_SECRET` or `CRON_SECRET` | Refresh/analyze trends only; never generates or publishes articles |
 
 ```bash
 # Revalidate webhook example (call after publishing/editing a story)
@@ -220,8 +230,18 @@ serving the previous (often empty) result.
 | `DATABASE_URL` | — (required) | PostgreSQL connection string |
 | `REVALIDATE_SECRET` | — (required in prod) | Shared secret for `POST /api/revalidate`; endpoint fails closed if unset |
 | `NEXT_PUBLIC_SITE_URL` | `https://headlinespikes.com` | Canonical base for metadata, JSON-LD, sitemaps |
+| `TRENDS_PROVIDER` | `google-rss` | Replaceable `TrendProvider`; current adapter reads Google Trends Trending Now RSS (no API key) |
+| `TRENDS_DEFAULT_COUNTRY` | `IN` | Two-letter default country/region code for trend refresh |
+| `RESEARCH_PROVIDER` | `tavily` | Replaceable web-research adapter; current Tavily adapter requires `TAVILY_API_KEY` |
+| `TAVILY_API_KEY` | — | Server-only research-search credential; needed for Research / Generate |
+| `AI_PROVIDER` | `openai-compatible` | Replaceable server-side `AIProvider` adapter |
+| `AI_API_KEY` | — | Server-only OpenAI-compatible API key; needed for AI analysis/writing |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API base URL (server-side only) |
+| `AI_MODEL` | `gpt-4o-mini` | Model name sent by the server adapter |
+| `AI_MAX_OUTPUT_TOKENS` | `4500` | Per-call output ceiling, clamped to 512–8000 tokens |
+| `TRENDS_CRON_SECRET` | — | Bearer secret for scheduled trend refresh; `CRON_SECRET` is accepted as fallback |
 
-See `.env.example` for the full list (auth, Cloudinary, ISR).
+AI/search credentials must never use a `NEXT_PUBLIC_` prefix. See `.env.example` for auth, Cloudinary and other site settings too.
 
 ## Scripts
 
@@ -231,6 +251,7 @@ See `.env.example` for the full list (auth, Cloudinary, ISR).
 | `npm run build`           | Production build (prerenders all ISR routes) |
 | `npm start`               | Serve the production build                   |
 | `npm run typecheck`       | `tsc --noEmit`                               |
+| `npm test`                | Run trend, scoring/validation and safe-draft unit tests |
 | `npm run db:migrate`      | Create/apply migrations (dev)                |
 | `npm run db:deploy`       | Apply migrations (production)                |
 | `npm run db:push`         | Schema push without migration history        |
@@ -340,9 +361,69 @@ password = `AUTH_DEV_PASSWORD`.
 | `/admin/analytics` | 14-day ViewEvent chart + top-10 articles by views |
 | `/admin/settings` | ADMIN-only: integration health (Google OAuth, dev login, Cloudinary, webhook) + team table |
 
+### Trending News Assistant (`/admin/trends`)
+
+The staff-only queue filters by country, time range, category, search-volume
+range, editorial status and sort order. Each row exposes its 0–100 opportunity
+score and weighted factors (volume, freshness, momentum, search intent,
+newsworthiness and source availability), with the calculation and evidence
+shown in the details panel.
+
+**Workflow:** refresh / analyze the current provider snapshot → research vetted
+web sources → review the source-backed synthesis and conflicts → explicitly
+choose Generate Article → edit the created draft in the existing Tiptap CMS.
+Ignored and expired topics remain available through their status filters.
+Generation uses lexical plus bounded semantic duplicate checks; duplicates require an explicit staff
+override. Each draft is linked to its trend and saved with validated source
+records. The editor can research for more sources or regenerate permitted
+sections; outputs are re-validated before saving. Every generated or regenerated
+article remains `DRAFT`; there is no AI publish path.
+
+**Provider boundaries:** `src/server/ai-news/trend-provider.ts` defines
+`TrendProvider` (currently Google Trends public Trending Now RSS),
+`search-provider.ts` defines the web-search adapter (currently Tavily), and
+`ai-provider.ts` defines the AI contract (currently an OpenAI-compatible chat
+completions adapter). Implement and register an adapter in its factory to
+replace a provider; provider secrets are read only by server code. The system
+keeps Google volume values approximate and leaves unknown growth/claims
+unknown. Search results are allow-listed to configured reputable news and
+primary-source domains; the research/verification schemas reject unsupported
+citations, malformed results, incomplete sourcing and unresolved claims rather
+than creating a draft.
+
+**Caching and spend controls:** trend snapshots are persisted by country and
+cached for 15 minutes; completed research is cached for 60 minutes; refresh
+analyzes at most three candidates; search is bounded to 12 results; external
+requests have timeouts and AI output is capped by `AI_MAX_OUTPUT_TOKENS`.
+Generation has a per-trend database lock and duplicate guard. Per-staff
+process-local limits are 8 refreshes / 15 min, 5 research requests / 5 min,
+3 generations / 10 min, and 8 regenerations / 5 min; rejected calls return
+`429` with `Retry-After`. On a horizontally scaled deployment, replace this
+limiter with a shared store (Redis/Upstash), as with the site's other in-memory
+rate limiters. Logs include operation, duration and token usage when supplied
+by the provider, never API credentials.
+
+**Migrations and local setup:** set `DATABASE_URL`, `TAVILY_API_KEY`,
+`AI_API_KEY`, and (optionally) `AI_MODEL` / `TRENDS_DEFAULT_COUNTRY` in `.env`;
+then run `npm run db:generate` and `npm run db:migrate`. For an existing
+production database, run `npm run db:deploy` during release. Visit
+`/admin/trends` with an `ADMIN` or `EDITOR` session. `TRENDS_PROVIDER` currently
+accepts `google-rss`; `RESEARCH_PROVIDER` accepts `tavily`; `AI_PROVIDER`
+accepts `openai-compatible`. Add an adapter to the corresponding factory to
+support another provider rather than exposing credentials to the browser.
+
+`vercel.json` schedules `GET /api/cron/trends` every 30 minutes. Configure a
+random `TRENDS_CRON_SECRET` (or platform-provided `CRON_SECRET`) in deployment
+settings; Vercel sends the Bearer secret. Trend refresh/analysis routes allow up
+to 180 seconds and research up to 90 seconds; use a deployment plan/runtime
+that supports the configured maximum duration. The cron only refreshes/analyzes
+the trend queue—article research and draft generation remain deliberate staff
+actions. Other schedulers can call the same route using
+`Authorization: Bearer $TRENDS_CRON_SECRET`.
+
 ### Technical notes
 
-- **All mutations are Server Actions** (`src/app/admin/actions.ts`): create/update article, status transitions, bulk ops, categories, revalidation, Cloudinary signature minting. Every action re-validates with Zod (`lib/admin-validations.ts`) and re-checks the session server-side.
+- **Admin mutations use server actions or authenticated route handlers**: existing CMS writes in `src/app/admin/actions.ts` and the AI newsroom APIs under `src/app/api/admin/**`. Each boundary validates input and re-checks staff authorization server-side; AI API keys are never returned to the browser.
 - **Optimistic UI** — `useOptimistic` (articles status/bulk), pending spinners via local transition state + `useFormStatus` in dialogs.
 - **Analytics are real** — the public view beacon (`POST /api/posts/[slug]/view`) inserts a `ViewEvent` row in addition to incrementing `Post.viewCount`; dashboards bucket them by UTC day.
 - **Cloudinary uploads** are signed direct-from-browser: the server mints `sha1(timestamp=<ts><api_secret>)` (secret never leaves the server); with no Cloudinary env the field degrades to a URL input.

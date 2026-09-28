@@ -149,7 +149,10 @@ export async function saveArticle(
           title: data.title,
           slug,
           content,
+          subtitle: data.subtitle,
           summary: data.summary,
+          seoTitle: data.seoTitle?.trim() || null,
+          metaDescription: data.metaDescription?.trim() || null,
           tldr: data.tldr.filter(Boolean),
           categoryId: data.categoryId,
           coverImage: data.coverImage?.trim() || null,
@@ -159,6 +162,7 @@ export async function saveArticle(
           showInHero: data.showInHero,
           ...(heroOrder !== undefined ? { heroOrder } : {}),
           matchedKeywords: data.targetKeywords.filter(Boolean),
+          tags: data.tags.filter(Boolean),
           ...(nowPublished ? { publishedAt: new Date() } : {}),
         },
         select: { id: true, slug: true, status: true },
@@ -182,7 +186,10 @@ export async function saveArticle(
         title: data.title,
         slug,
         content,
+        subtitle: data.subtitle,
         summary: data.summary,
+        seoTitle: data.seoTitle?.trim() || null,
+        metaDescription: data.metaDescription?.trim() || null,
         tldr: data.tldr.filter(Boolean),
         categoryId: data.categoryId,
         authorId,
@@ -193,6 +200,7 @@ export async function saveArticle(
         showInHero: data.showInHero,
         heroOrder,
         matchedKeywords: data.targetKeywords.filter(Boolean),
+        tags: data.tags.filter(Boolean),
         viewCount: 0,
         ...(nowPublished ? { publishedAt: new Date() } : {}),
       },
@@ -205,6 +213,52 @@ export async function saveArticle(
     return { ok: true, data: created };
   } catch (error) {
     console.error("[admin] saveArticle failed:", error);
+    return fail(prismaMessage(error));
+  }
+}
+
+/** Discard only an unpublished, AI-linked draft from the newsroom workflow. */
+export async function discardAiArticleDraft(
+  id: string,
+): Promise<ActionResult<{ id: string }>> {
+  await requireStaff();
+  const parsed = storyIdSchema.safeParse({ id });
+  if (!parsed.success) return fail("Invalid article id.");
+  try {
+    const article = await prisma.post.findUnique({
+      where: { id: parsed.data.id },
+      select: {
+        id: true,
+        slug: true,
+        status: true,
+        trendId: true,
+        category: { select: { slug: true } },
+      },
+    });
+    if (!article) return fail("Article not found.");
+    if (article.status !== "DRAFT" || !article.trendId) {
+      return fail("Only an unpublished AI-generated draft can be discarded here.");
+    }
+    const trend = await prisma.trend.findUnique({
+      where: { id: article.trendId },
+      select: { id: true, researchedAt: true, lastAnalyzedAt: true },
+    });
+    await prisma.post.delete({ where: { id: article.id } });
+    if (trend) {
+      await prisma.trend.update({
+        where: { id: trend.id },
+        data: {
+          status: trend.researchedAt ? "RESEARCHED" : trend.lastAnalyzedAt ? "ANALYZED" : "NEW",
+          generationStartedAt: null,
+        },
+      });
+    }
+    purgeStoryCache({ slug: article.slug });
+    purgeCategoryCache(article.category.slug);
+    purgeHeroCache();
+    return { ok: true, data: { id: article.id } };
+  } catch (error) {
+    console.error("[admin] discardAiArticleDraft failed:", error);
     return fail(prismaMessage(error));
   }
 }

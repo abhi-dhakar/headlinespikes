@@ -24,6 +24,18 @@ enum StoryStatus {
   @@map("story_status")
 }
 
+enum TrendStatus {
+  NEW
+  ANALYZED
+  RESEARCHED
+  GENERATING
+  ARTICLE_GENERATED
+  IGNORED
+  EXPIRED
+
+  @@map("trend_status")
+}
+
 /// Admin panel roles (RBAC).
 /// ADMIN  — full access incl. Settings.
 /// EDITOR — content creation/approval only.
@@ -41,8 +53,13 @@ model Post {
   slug        String   @unique @db.VarChar(320)
   /// Full article body (Markdown or sanitized HTML).
   content     String
-  /// TL;DR shown on cards, meta description and NewsArticle JSON-LD.
+  /// Short deck displayed below the headline.
+  subtitle    String?  @db.VarChar(300)
+  /// TL;DR shown on cards and NewsArticle JSON-LD.
   summary     String   @db.VarChar(500)
+  /// Optional AI/editor-managed search metadata.
+  seoTitle       String? @db.VarChar(70)
+  metaDescription String? @db.VarChar(180)
   /// Up to 3 TL;DR bullet points rendered in the article callout box.
   /// Falls back to sentence-splitting `summary` when empty.
   tldr        String[] @default([])
@@ -60,8 +77,12 @@ model Post {
   sourceUrl   String?  @unique @db.VarChar(2048)
   /// Outlet/publisher name for the attributed source (e.g. "The Verge").
   sourceName  String?  @db.VarChar(200)
+  /// Trend that initiated this newsroom draft (one generated draft per trend).
+  trendId     String?  @unique
   /// Targeting keywords associated with the story (SEO / trending flags).
   matchedKeywords String[] @default([])
+  /// Editorial tags are separate from SEO target keywords.
+  tags        String[] @default([])
 
   /// Non-negative by convention (Postgres has no unsigned int; the API layer
   /// only ever increments). Add a CHECK constraint via migration if needed.
@@ -83,6 +104,8 @@ model Post {
   category    Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   author      Author   @relation(fields: [authorId], references: [id], onDelete: Restrict)
   viewEvents  ViewEvent[]
+  articleSources ArticleSource[]
+  trend       Trend?   @relation(fields: [trendId], references: [id], onDelete: SetNull)
 
   /// Trending queries: WHERE publishedAt <= now ORDER BY viewCount DESC, publishedAt DESC
   @@index([isTrending, viewCount(sort: Desc), publishedAt(sort: Desc)], name: "post_trending_idx")
@@ -100,6 +123,74 @@ model Post {
   @@index([authorId], name: "post_author_idx")
 
   @@map("posts")
+}
+
+
+/// A persisted Google Trends (or replaceable provider) topic and its newsroom analysis.
+model Trend {
+  id                 String      @id @default(cuid())
+  query              String      @db.VarChar(300)
+  normalizedQuery    String      @db.VarChar(300)
+  searchVolume       Int?
+  searchGrowth       Float?
+  searchGrowthIsEstimate Boolean  @default(false)
+  startedAt          DateTime?
+  isActive           Boolean     @default(true)
+  relatedQueries     String[]    @default([])
+  country            String      @default("IN") @db.VarChar(2)
+  category           String?     @db.VarChar(80)
+  source             String      @default("google-trends-rss") @db.VarChar(100)
+  opportunityScore   Int         @default(0)
+  scoreBreakdown     Json        @default("{}")
+  recommendation     String?     @db.Text
+  analysisData       Json?
+  researchData       Json?
+  verificationData   Json?
+  status             TrendStatus @default(NEW)
+  firstSeenAt        DateTime    @default(now())
+  lastSeenAt         DateTime    @default(now())
+  lastAnalyzedAt     DateTime?
+  researchedAt       DateTime?
+  generationStartedAt DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  generatedPost      Post?
+
+  @@unique([country, normalizedQuery])
+  @@index([country, lastSeenAt(sort: Desc)], name: "trend_country_seen_idx")
+  @@index([status, opportunityScore(sort: Desc), lastSeenAt(sort: Desc)], name: "trend_opportunity_idx")
+  @@index([status, updatedAt(sort: Desc)], name: "trend_status_updated_idx")
+  @@map("trends")
+}
+
+/// Durable provider cache shared across server instances (Google RSS is rate limited).
+model TrendProviderCache {
+  country   String   @id @db.VarChar(2)
+  payload   Json
+  source    String   @db.VarChar(100)
+  fetchedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("trend_provider_cache")
+}
+
+/// Citation metadata retained with every AI-assisted article draft.
+model ArticleSource {
+  id          String   @id @default(cuid())
+  articleId   String
+  title       String   @db.VarChar(500)
+  url         String   @db.VarChar(2048)
+  urlHash     String   @db.VarChar(64)
+  publisher   String?  @db.VarChar(200)
+  publishedAt DateTime?
+  accessedAt  DateTime @default(now())
+  sourceType  String   @default("NEWS") @db.VarChar(40)
+  priority    Int?
+  article     Post     @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, urlHash])
+  @@index([articleId, publishedAt(sort: Desc)], name: "article_source_date_idx")
+  @@map("article_sources")
 }
 
 /// Section / vertical of the newsroom (e.g. Technology, Politics, Sports).
