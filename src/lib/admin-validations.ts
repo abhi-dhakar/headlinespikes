@@ -8,6 +8,7 @@ export const articleFormSchema = z
   .object({
     id: z.string().min(1).optional(),
     title: z.string().trim().min(3, "Title is too short").max(300),
+    subtitle: z.string().trim().max(300).default(""),
     slug: z
       .string()
       .trim()
@@ -18,6 +19,8 @@ export const articleFormSchema = z
     /** Tiptap HTML (sanitised server-side before persistence). */
     content: z.string().max(200_000).default(""),
     summary: z.string().trim().max(500).default(""),
+    seoTitle: z.string().trim().max(70).nullable().optional(),
+    metaDescription: z.string().trim().max(180).nullable().optional(),
     tldr: z.array(z.string().trim().max(200)).max(3).default([]),
     categoryId: z.string().min(1, "Choose a category"),
     coverImage: z.string().trim().max(2048).nullable().optional(),
@@ -28,6 +31,7 @@ export const articleFormSchema = z
     /** Feature this story in the homepage hero carousel (admin → Hero Stories). */
     showInHero: z.boolean().default(false),
     targetKeywords: z.array(z.string().trim().max(60)).max(10).default([]),
+    tags: z.array(z.string().trim().max(40)).max(10).default([]),
   })
   .superRefine((data, ctx) => {
     if (data.status === "SCHEDULED") {

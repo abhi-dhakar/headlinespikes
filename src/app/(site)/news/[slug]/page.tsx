@@ -99,7 +99,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
           </h1>
 
           {/* One-line deck under the headline */}
-          <p className="mt-4 text-lg text-muted-foreground">{post.summary.replace(/^TL;DR\s*[—-]\s*/i, "")}</p>
+          <p className="mt-4 text-lg text-muted-foreground">{(post.subtitle || post.summary).replace(/^TL;DR\s*[—-]\s*/i, "")}</p>
 
           <div className="mt-6">
             <AuthorBadge

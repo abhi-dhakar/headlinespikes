@@ -26,7 +26,10 @@ export interface PostDTO {
   slug: string;
   /** Full article body. Deliberately excluded from card projections. */
   content: string;
+  subtitle: string | null;
   summary: string;
+  seoTitle: string | null;
+  metaDescription: string | null;
   /** Up to 3 TL;DR bullets for the article callout box (may be empty). */
   tldr: string[];
   coverImage: string | null;

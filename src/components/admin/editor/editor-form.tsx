@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   CalendarClock,
   Check,
+  ExternalLink,
   Globe,
   Link2,
   Loader2,
@@ -15,11 +16,14 @@ import {
   Save,
   Send,
   Sparkles,
+  XCircle,
 } from "lucide-react";
 
-import { saveArticle, triggerRevalidation } from "@/app/admin/actions";
+import { discardAiArticleDraft, saveArticle, triggerRevalidation } from "@/app/admin/actions";
 import { StoryStatusBadge } from "@/components/admin/story-status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -50,7 +54,10 @@ export interface EditorArticle {
   title: string;
   slug: string;
   content: string;
+  subtitle: string | null;
   summary: string;
+  seoTitle: string | null;
+  metaDescription: string | null;
   tldr: string[];
   coverImage: string | null;
   status: StoryStatus;
@@ -59,11 +66,44 @@ export interface EditorArticle {
   /** Curated into the homepage hero carousel. */
   showInHero: boolean;
   targetKeywords: string[];
+  tags: string[];
   categoryId: string;
+  sourceTrendId: string | null;
+  sources: Array<{
+    title: string;
+    url: string;
+    publisher: string | null;
+    publishedAt: string | null;
+    sourceType: string;
+    priority: number | null;
+  }>;
   updatedAt: string;
 }
 
-type PendingAction = null | "save" | "publish" | "schedule" | "revalidate";
+type PendingAction = null | "save" | "publish" | "schedule" | "revalidate" | "ai" | "research" | "discard";
+
+type ArticleSourcePreview = {
+  title: string;
+  url: string;
+  publisher: string | null;
+  publishedAt: string | null;
+  sourceType: string;
+  priority: number | null;
+};
+
+type AIEditorResponse = Partial<{
+  title: string;
+  subtitle: string;
+  summary: string;
+  content: string;
+  tldr: string[];
+  seoTitle: string | null;
+  metaDescription: string | null;
+  slug: string;
+  targetKeywords: string[];
+  tags: string[];
+  sources: ArticleSourcePreview[];
+}>;
 
 /** datetime-local string ↔ ISO helpers (local timezone). */
 function toLocalInput(iso: string | null): string {
@@ -84,10 +124,13 @@ export function EditorForm({
   const router = useRouter();
 
   const [title, setTitle] = React.useState(article?.title ?? "");
+  const [subtitle, setSubtitle] = React.useState(article?.subtitle ?? "");
   const [slug, setSlug] = React.useState(article?.slug ?? "");
   const [slugTouched, setSlugTouched] = React.useState(Boolean(article));
   const [content, setContent] = React.useState(article?.content ?? "");
   const [summary, setSummary] = React.useState(article?.summary ?? "");
+  const [seoTitle, setSeoTitle] = React.useState(article?.seoTitle ?? "");
+  const [metaDescription, setMetaDescription] = React.useState(article?.metaDescription ?? "");
   const [tldr, setTldr] = React.useState<[string, string, string]>([
     article?.tldr[0] ?? "",
     article?.tldr[1] ?? "",
@@ -99,6 +142,11 @@ export function EditorForm({
   const [isTrending, setIsTrending] = React.useState(article?.isTrending ?? false);
   const [showInHero, setShowInHero] = React.useState(article?.showInHero ?? false);
   const [keywords, setKeywords] = React.useState(article?.targetKeywords.join(", ") ?? "");
+  const [tags, setTags] = React.useState(article?.tags.join(", ") ?? "");
+  const [sources, setSources] = React.useState<ArticleSourcePreview[]>(article?.sources ?? []);
+  const [regenDialogOpen, setRegenDialogOpen] = React.useState(false);
+  const [regenSection, setRegenSection] = React.useState("headline");
+  const [regenParagraphIndex, setRegenParagraphIndex] = React.useState("0");
   const [pending, setPending] = React.useState<PendingAction>(null);
   const [savedAt, setSavedAt] = React.useState<string | null>(article?.updatedAt ?? null);
   const [currentId, setCurrentId] = React.useState<string | null>(article?.id ?? null);
@@ -123,9 +171,12 @@ export function EditorForm({
     const payload: ArticleFormInput = {
       id: currentId ?? undefined,
       title: title.trim(),
+      subtitle: subtitle.trim(),
       slug: effectiveSlug || slugify(title),
       content,
       summary: summary.trim(),
+      seoTitle: seoTitle.trim() || null,
+      metaDescription: metaDescription.trim() || null,
       tldr: tldr.map((line) => line.trim()).filter(Boolean),
       categoryId,
       coverImage: coverImage || null,
@@ -136,6 +187,10 @@ export function EditorForm({
       targetKeywords: keywords
         .split(",")
         .map((keyword) => keyword.trim())
+        .filter(Boolean),
+      tags: tags
+        .split(",")
+        .map((tag) => tag.trim())
         .filter(Boolean),
     };
 
@@ -172,6 +227,108 @@ export function EditorForm({
     } else {
       if (result.data.slug !== slug) setSlug(result.data.slug);
       router.refresh();
+    }
+  }
+
+  const isAiDraft = Boolean(article?.sourceTrendId);
+
+  function applyAIUpdate(update: AIEditorResponse) {
+    if (typeof update.title === "string") setTitle(update.title);
+    if (typeof update.subtitle === "string") setSubtitle(update.subtitle);
+    if (typeof update.summary === "string") setSummary(update.summary);
+    if (typeof update.content === "string") setContent(update.content);
+    if (Array.isArray(update.tldr)) {
+      setTldr([update.tldr[0] ?? "", update.tldr[1] ?? "", update.tldr[2] ?? ""]);
+    }
+    if (typeof update.seoTitle === "string" || update.seoTitle === null) setSeoTitle(update.seoTitle ?? "");
+    if (typeof update.metaDescription === "string" || update.metaDescription === null) setMetaDescription(update.metaDescription ?? "");
+    if (typeof update.slug === "string") {
+      setSlug(update.slug);
+      setSlugTouched(true);
+    }
+    if (Array.isArray(update.targetKeywords)) setKeywords(update.targetKeywords.join(", "));
+    if (Array.isArray(update.tags)) setTags(update.tags.join(", "));
+    if (Array.isArray(update.sources)) setSources(update.sources);
+  }
+
+  async function handleRegenerate(section: string, paragraphIndex?: number) {
+    if (!currentId || !article?.sourceTrendId) {
+      toast.error("This article is not linked to an AI trend.");
+      return;
+    }
+    if (section === "article" && !window.confirm("Regenerate the entire article using the current research? The existing draft content will be replaced.")) return;
+
+    setPending("ai");
+    try {
+      const response = await fetch(`/api/admin/articles/${encodeURIComponent(currentId)}/regenerate`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ section, ...(paragraphIndex !== undefined ? { paragraphIndex } : {}) }),
+      });
+      const result = await response.json().catch(() => null) as { ok?: boolean; data?: AIEditorResponse; error?: { message?: string } } | null;
+      if (!response.ok || result?.ok !== true || !result.data) {
+        throw new Error(result?.error?.message ?? "Could not regenerate this draft section.");
+      }
+      applyAIUpdate(result.data);
+      toast.success(section === "article" ? "A fact-checked draft replacement is ready. Review before saving." : "Section regenerated and fact-checked.");
+      setRegenDialogOpen(false);
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not regenerate this draft section.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleResearchMore() {
+    if (!currentId || !article?.sourceTrendId) return;
+    setPending("research");
+    try {
+      const response = await fetch("/api/admin/trends/research", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trendId: article.sourceTrendId, refresh: true, articleId: currentId }),
+      });
+      const result = await response.json().catch(() => null) as { ok?: boolean; data?: { articleContent?: string; articleSources?: ArticleSourcePreview[]; sources?: Array<{ title: string; url: string; publisher: string; publishedAt: string | null; sourceType: string; priority: number }> }; error?: { message?: string } } | null;
+      if (!response.ok || result?.ok !== true || !result.data) {
+        throw new Error(result?.error?.message ?? "Could not research more sources.");
+      }
+      if (result.data.articleContent) setContent(result.data.articleContent);
+      if (result.data.articleSources) setSources(result.data.articleSources);
+      else if (result.data.sources) {
+        setSources((previous) => {
+          const combined = new Map(previous.map((source) => [source.url, source]));
+          for (const source of result.data!.sources ?? []) combined.set(source.url, { ...source, publisher: source.publisher ?? null, priority: source.priority ?? null });
+          return [...combined.values()];
+        });
+      }
+      toast.success("Research refreshed. New vetted citations were added to the draft.");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not research more sources.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleDiscard() {
+    if (!currentId || !article?.sourceTrendId) return;
+    if (!window.confirm("Discard and permanently delete this unpublished AI draft? Its trend and research notes will remain available.")) return;
+    setPending("discard");
+    try {
+      const result = await discardAiArticleDraft(currentId);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("AI draft discarded.");
+      router.push("/admin/trends");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not discard this draft.");
+    } finally {
+      setPending(null);
     }
   }
 
@@ -237,7 +394,7 @@ export function EditorForm({
             ) : (
               <Save className="size-4" aria-hidden="true" />
             )}
-            Save
+            {isAiDraft ? "Save Draft" : "Save"}
           </Button>
           <Button
             type="button"
@@ -269,6 +426,55 @@ export function EditorForm({
         </div>
       </header>
 
+      {isAiDraft && (
+        <section className="flex flex-col gap-3 rounded-xl border border-primary/20 bg-primary/[0.035] p-4 sm:flex-row sm:items-center" aria-label="AI article controls">
+          <div className="min-w-0 flex-1">
+            <h2 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" />AI generated article <Badge variant="secondary" className="bg-muted text-muted-foreground">DRAFT</Badge></h2>
+            <p className="mt-1 text-xs text-muted-foreground">Research-backed draft only. Review every factual claim, citation and generated field before publishing.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void handleRegenerate("article")}>
+              {pending === "ai" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Regenerate
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setRegenDialogOpen(true)}><Sparkles className="size-4" />Regenerate Section</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void handleResearchMore()}>
+              {pending === "research" ? <Loader2 className="size-4 animate-spin" /> : <Globe className="size-4" />}Research More
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => void handleDiscard()}>
+              {pending === "discard" ? <Loader2 className="size-4 animate-spin" /> : <XCircle className="size-4" />}Discard
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <Dialog open={regenDialogOpen} onOpenChange={setRegenDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Regenerate one article section</DialogTitle>
+            <DialogDescription>Only the selected section will change. The replacement is checked against the saved research; the article remains a draft.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <Label htmlFor="regen-section">Section</Label>
+            <Select value={regenSection} onValueChange={setRegenSection}>
+              <SelectTrigger id="regen-section"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="headline">Headline</SelectItem>
+                <SelectItem value="summary">Summary / deck</SelectItem>
+                <SelectItem value="tldr">TL;DR bullets</SelectItem>
+                <SelectItem value="introduction">Introduction</SelectItem>
+                <SelectItem value="paragraph">Specific paragraph</SelectItem>
+                <SelectItem value="seo">SEO metadata</SelectItem>
+              </SelectContent>
+            </Select>
+            {regenSection === "paragraph" && <div className="space-y-1.5"><Label htmlFor="regen-paragraph-index">Paragraph number (starting at 1)</Label><Input id="regen-paragraph-index" type="number" min="1" max="101" value={regenParagraphIndex} onChange={(event) => setRegenParagraphIndex(event.target.value)} /><p className="text-xs text-muted-foreground">Counts article paragraphs from the first paragraph. The Sources list is not included.</p></div>}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setRegenDialogOpen(false)}>Cancel</Button>
+            <Button type="button" disabled={busy} onClick={() => void handleRegenerate(regenSection, regenSection === "paragraph" ? Math.max(0, Number(regenParagraphIndex) - 1) : undefined)}>{pending === "ai" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}Regenerate section</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* ── Main column ─────────────────────────────────────────────── */}
         <div className="flex min-w-0 flex-col gap-4">
@@ -283,6 +489,15 @@ export function EditorForm({
               placeholder="Article headline…"
               maxLength={300}
               className="h-auto border-none bg-transparent px-0 py-1 font-serif text-2xl font-bold shadow-none focus-visible:border-none focus-visible:ring-0 md:text-3xl"
+            />
+            <Label htmlFor="subtitle" className="sr-only">Subtitle / deck</Label>
+            <Input
+              id="subtitle"
+              value={subtitle}
+              onChange={(event) => setSubtitle(event.target.value)}
+              placeholder="Subtitle / deck…"
+              maxLength={300}
+              className="h-auto border-none bg-transparent px-0 py-1 text-lg text-muted-foreground shadow-none focus-visible:border-none focus-visible:ring-0"
             />
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Link2 className="size-3" aria-hidden="true" />
@@ -415,6 +630,36 @@ export function EditorForm({
                 placeholder="india cricket, t20 world cup"
                 className="text-xs"
               />
+              <Label htmlFor="tags">Article tags (comma separated)</Label>
+              <Input
+                id="tags"
+                value={tags}
+                onChange={(event) => setTags(event.target.value)}
+                placeholder="breaking, policy, parliament"
+                className="text-xs"
+              />
+
+              <Label htmlFor="seo-title">SEO title</Label>
+              <Input
+                id="seo-title"
+                value={seoTitle}
+                onChange={(event) => setSeoTitle(event.target.value)}
+                maxLength={70}
+                placeholder="Search title · ideally 50–60 characters"
+                className="text-xs"
+              />
+              <span className="-mt-2 text-right text-[11px] text-muted-foreground">{seoTitle.length}/70</span>
+              <Label htmlFor="meta-description">Meta description</Label>
+              <Textarea
+                id="meta-description"
+                value={metaDescription}
+                onChange={(event) => setMetaDescription(event.target.value)}
+                maxLength={180}
+                rows={3}
+                placeholder="Accurate search description · roughly 140–160 characters"
+                className="text-xs"
+              />
+              <span className="-mt-2 text-right text-[11px] text-muted-foreground">{metaDescription.length}/180</span>
 
               <div className="flex items-center justify-between">
                 <Label htmlFor="summary">Summary</Label>
@@ -456,6 +701,28 @@ export function EditorForm({
               ))}
             </div>
           </section>
+
+          {sources.length > 0 && (
+            <section className="rounded-xl border bg-card p-4 shadow-sm">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Sources · {sources.length}</h2>
+                {isAiDraft && <span className="text-[10px] text-muted-foreground">Verified source URLs</span>}
+              </div>
+              <ul className="flex flex-col divide-y">
+                {sources.map((source) => (
+                  <li key={source.url} className="py-2.5 first:pt-0 last:pb-0">
+                    <a href={source.url} target="_blank" rel="noopener noreferrer nofollow" className="text-xs font-medium text-primary hover:underline">
+                      {source.title}<ExternalLink className="ml-1 inline size-3" aria-hidden="true" />
+                    </a>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {source.publisher ?? source.sourceType}{source.publishedAt ? ` · ${new Date(source.publishedAt).toLocaleDateString()}` : ""}
+                      {source.priority ? ` · priority ${source.priority}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </aside>
       </div>
     </div>

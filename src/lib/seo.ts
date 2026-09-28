@@ -22,7 +22,7 @@ export function buildNewsArticleJsonLd(post: PostWithRelationsDTO) {
     "@id": url,
     mainEntityOfPage: { "@type": "WebPage", "@id": url },
     headline: post.title.slice(0, 110),
-    description: post.summary,
+    description: post.metaDescription ?? post.summary,
     image: [image],
     datePublished: post.publishedAt.toISOString(),
     dateModified: post.updatedAt.toISOString(),
@@ -145,17 +145,20 @@ export function buildPostMetadata(post: PostWithRelationsDTO): Metadata {
   const url = absoluteUrl(`/news/${post.slug}`);
   const image = post.coverImage ?? siteConfig.defaultCoverImage;
 
+  const seoTitle = post.seoTitle?.trim() || post.title;
+  const description = post.metaDescription?.trim() || post.summary;
+
   return {
-    title: post.title,
-    description: post.summary,
+    title: seoTitle,
+    description,
     alternates: { canonical: url },
     keywords: [post.category.name, "trending news"],
     authors: [{ name: post.author.name }],
     openGraph: {
       type: "article",
       url,
-      title: post.title,
-      description: post.summary,
+      title: seoTitle,
+      description,
       siteName: siteConfig.name,
       locale: siteConfig.locale,
       publishedTime: post.publishedAt.toISOString(),
@@ -166,8 +169,8 @@ export function buildPostMetadata(post: PostWithRelationsDTO): Metadata {
     },
     twitter: {
       card: "summary_large_image",
-      title: post.title,
-      description: post.summary,
+      title: seoTitle,
+      description,
       images: [image],
     },
   };

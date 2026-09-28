@@ -27,7 +27,10 @@ export default async function EditArticlePage({ params }: EditArticlePageProps) 
         title: article.title,
         slug: article.slug,
         content: article.content,
+        subtitle: article.subtitle,
         summary: article.summary,
+        seoTitle: article.seoTitle,
+        metaDescription: article.metaDescription,
         tldr: article.tldr,
         coverImage: article.coverImage,
         status: article.status,
@@ -35,7 +38,13 @@ export default async function EditArticlePage({ params }: EditArticlePageProps) 
         isTrending: article.isTrending,
         showInHero: article.showInHero,
         targetKeywords: article.targetKeywords,
+        tags: article.tags,
         categoryId: article.categoryId,
+        sourceTrendId: article.sourceTrendId,
+        sources: article.sources.map((source) => ({
+          ...source,
+          publishedAt: source.publishedAt?.toISOString() ?? null,
+        })),
         updatedAt: article.updatedAt.toISOString(),
       }}
       categories={categories.map((category) => ({
